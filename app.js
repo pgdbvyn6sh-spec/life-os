@@ -1270,11 +1270,12 @@ function createWithVals(bnum,extraVals={},openIt=true){
 
 function runPageBtn(b){
  if(b.special=='create_day'){
-  const iso=todayISO(),ex3=C.list(3).find(r=>r.v['Дата']&&r.v['Дата'].s.slice(0,10)==iso);
-  if(ex3){st.open=ex3.id;toast('Сегодняшний день уже создан','ok');all();return}
-  const r3=C.create(3,{'Дата (День)':iso,'Дата':{s:iso,e:null}}),r4=C.create(4,{'Дата (День)':iso,'Дата':{s:iso,e:null}});
-  C.setv(r3,'Духовная практика дня',[r4.id],{noSnap:true});
-  st.open=r3.id;toast('Создан день '+iso+' (Тонус + Ибадат)','ok');all();return;
+  const iso=todayISO();
+  const had3=C.list(3).filter(r=>recDateKey(r)==iso).length;
+  const{r3}=ensureTodayRecords();
+  st.open=r3.id;
+  toast(had3?'Сегодняшний день уже создан (дубли сведены)':'Создан день '+iso+' (Тонус + Ибадат)','ok');
+  all();return;
  }
  if(b.special=='reschedule_overdue'){
   const iso=todayISO();let cnt=0;
@@ -1356,44 +1357,104 @@ document.addEventListener('dblclick',e=>{
  inp.addEventListener('click',ev=>ev.stopPropagation());
 });
 
-// === DRAG & DROP (Kanban Board + Calendar) ===
+// === DRAG & DROP (Kanban Board + Calendar + Card Reorder) ===
 document.addEventListener('dragstart',e=>{
  const c=e.target.closest('[data-drag-card]');
- if(c){st.dragRec={kind:'board',id:c.dataset.dragCard.split('|')[0],prop:c.dataset.dragCard.split('|')[1]};e.dataTransfer.effectAllowed='move';return}
+ if(c){
+  const[id,prop]=c.dataset.dragCard.split('|');
+  st.dragRec={kind:'board',id,prop};
+  c.classList.add('dragging');
+  try{e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move';}catch(err){}
+  return;
+ }
  const ce=e.target.closest('[data-drag-cal]');
- if(ce){st.dragRec={kind:'cal',id:ce.dataset.dragCal.split('|')[0],prop:ce.dataset.dragCal.split('|')[1]};e.dataTransfer.effectAllowed='move';return}
+ if(ce){
+  const[id,prop]=ce.dataset.dragCal.split('|');
+  st.dragRec={kind:'cal',id,prop};
+  ce.classList.add('dragging');
+  try{e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move';}catch(err){}
+  return;
+ }
+});
+document.addEventListener('dragend',()=>{
+ $$('.dragging,.drag-over').forEach(el=>el.classList.remove('dragging','drag-over'));
+ st.dragRec=null;
 });
 document.addEventListener('dragover',e=>{
  if(!st.dragRec)return;
- const col=st.dragRec.kind=='board'?e.target.closest('[data-bcol]'):e.target.closest('[data-cday]');
- if(col){e.preventDefault();col.classList.add('drag-over')}
+ if(st.dragRec.kind=='board'){
+  const col=e.target.closest('[data-bcol]');
+  if(col){
+   e.preventDefault();
+   try{e.dataTransfer.dropEffect='move';}catch(err){}
+   $$('.drag-over').forEach(el=>{if(el!==col)el.classList.remove('drag-over');});
+   col.classList.add('drag-over');
+  }
+ }else if(st.dragRec.kind=='cal'){
+  const cell=e.target.closest('[data-cday],[data-chour]');
+  if(cell){
+   e.preventDefault();
+   try{e.dataTransfer.dropEffect='move';}catch(err){}
+   $$('.drag-over').forEach(el=>{if(el!==cell)el.classList.remove('drag-over');});
+   cell.classList.add('drag-over');
+  }
+ }
 });
 document.addEventListener('dragleave',e=>{
- const col=e.target.closest('.drag-over');if(col)col.classList.remove('drag-over');
+ const col=e.target.closest('.drag-over');
+ if(col&&!col.contains(e.relatedTarget))col.classList.remove('drag-over');
 });
 document.addEventListener('drop',e=>{
  if(!st.dragRec)return;
- $$('.drag-over').forEach(el=>el.classList.remove('drag-over'));
+ $$('.dragging,.drag-over').forEach(el=>el.classList.remove('dragging','drag-over'));
  if(st.dragRec.kind=='board'){
   const col=e.target.closest('[data-bcol]');if(!col)return;e.preventDefault();
   const[prop,val]=col.dataset.bcol.split('|'),r=C.DB.rec[st.dragRec.id];
-  if(r&&prop==st.dragRec.prop){C.setv(r,prop,val=='Без группы'?'':val);toast('Перемещено в «'+val+'»','ok');all()}
+  if(!r||prop!=st.dragRec.prop){st.dragRec=null;return;}
+  const targetCard=e.target.closest('[data-drag-card]');
+  const targetId=targetCard?targetCard.dataset.dragCard.split('|')[0]:null;
+  const newVal=(val=='Без группы'||val=='(пусто)')?'':val;
+  if(r.v[prop]!==newVal)C.setv(r,prop,newVal,{noSnap:true});
+  // Reorder timestamp c so the card lands right where dropped inside the column
+  const colCards=Array.from(col.querySelectorAll('[data-drag-card]')).map(el=>el.dataset.dragCard.split('|')[0]).filter(id=>id!==r.id);
+  const nowTs=Date.now();
+  if(targetId&&targetId!==r.id&&C.DB.rec[targetId]){
+   const tRec=C.DB.rec[targetId];
+   const rect=targetCard.getBoundingClientRect();
+   const after=(e.clientY-rect.top)>(rect.height/2);
+   r.c=after?(tRec.c-1):(tRec.c+1);
+  }else if(colCards.length){
+   const lastRec=C.DB.rec[colCards[colCards.length-1]];
+   r.c=lastRec?(lastRec.c-1):nowTs;
+  }
+  r.e=nowTs;C.DB.dirty[r.id]=1;C.inval(r.b);
+  toast('Перемещено в «'+val+'»','ok');
+  st.dragRec=null;all();
  }else if(st.dragRec.kind=='cal'){
-  const cell=e.target.closest('[data-cday]');if(!cell)return;e.preventDefault();
-  const newDay=cell.dataset.cday,dp=cell.dataset.cdp,r=C.DB.rec[st.dragRec.id];
-  if(r){
+  const hr=e.target.closest('[data-chour]');
+  const cell=hr||e.target.closest('[data-cday]');
+  if(!cell)return;e.preventDefault();
+  const r=C.DB.rec[st.dragRec.id];if(!r){st.dragRec=null;return;}
+  const dp=st.dragRec.prop;
+  if(hr){
+   const hISO=hr.dataset.chour;
+   C.setv(r,dp,{s:hISO,e:null});
+   if(C.pdef(r.b,'Блок (время)'))C.setv(r,'Блок (время)',{s:hISO,e:null},{noSnap:true});
+   toast('⏱ Перенесено на '+hISO.slice(11,16),'ok');
+  }else{
+   const newDay=cell.dataset.cday;
    const old=r.v[dp],timePart=(old&&old.s&&old.s.length>10)?old.s.slice(10):'';
    let newEnd=null;
    if(old&&old.s&&old.e){
     const d1=new Date(old.s.slice(0,10)),d2=new Date(old.e.slice(0,10)),diff=Math.round((d2-d1)/864e5);
     const ne=new Date(newDay);ne.setDate(ne.getDate()+diff);newEnd=ne.toISOString().slice(0,10);
    }
-   C.setv(r,dp,{s:newDay+timePart,e:newEnd});toast('Перенесено на '+newDay,'ok');all();
+   C.setv(r,dp,{s:newDay+timePart,e:newEnd});
+   toast('Перенесено на '+newDay,'ok');
   }
+  st.dragRec=null;all();
  }
- st.dragRec=null;
 });
-
 // === SLASH '/' & '@' MENTION MENU IN RICH BODY ===
 const SLASH_CMDS=[
   ['## Заголовок','## Заголовок\n'],['### Подзаголовок','### Подзаголовок\n'],['☑️ Чек-лист','- [ ] Задача\n'],
@@ -2569,6 +2630,13 @@ async function syncNow(silent,pushAll){
    toast('⚠️ Конфликт синхронизации ('+conflictCnt+'): обе версии сохранены!','err');
   }
   if(metaChanged)applyMeta();
+  const _mDates3=new Set(),_mDates4=new Set();
+  C.list(3).forEach(r=>{const k=recDateKey(r);if(k)_mDates3.add(k);});
+  C.list(4).forEach(r=>{const k=recDateKey(r);if(k)_mDates4.add(k);});
+  let _mergedAny=false;
+  _mDates3.forEach(k=>{if(C.list(3).filter(r=>recDateKey(r)==k).length>1){mergeTrackerRecords(3,k);_mergedAny=true;}});
+  _mDates4.forEach(k=>{if(C.list(4).filter(r=>recDateKey(r)==k).length>1){mergeTrackerRecords(4,k);_mergedAny=true;}});
+  if(_mergedAny)changed=true;
   if(changed){
    C.inval();await persistLocal();side();refreshMain();
    const ae=document.activeElement;if(!ae||!$('#panel').contains(ae))panel();else refreshComputedInPanel();
@@ -2604,13 +2672,71 @@ setInterval(()=>{const n=new Date(),t=pad(n.getHours())+':'+pad(n.getMinutes());
 // =========================================================================
 // LIFE OS v6 · UNIFIED EVENT WIRING & RUNTIME HOOKS
 // =========================================================================
+function recDateKey(r){
+ if(!r||!r.v)return'';
+ const dt=C.get(r,'Дата');
+ if(dt instanceof Date&&!isNaN(dt.getTime()))return dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());
+ const raw=r.v['Дата'];
+ if(raw&&typeof raw=='object'&&raw.s)return String(raw.s).slice(0,10);
+ if(typeof raw=='string'&&raw.length>=10)return raw.slice(0,10);
+ const dday=String(r.v['Дата (День)']||'').trim();
+ const m=dday.match(/^(\d{4}-\d{2}-\d{2})/);
+ return m?m[1]:'';
+}
+function mergeTrackerRecords(bnum,dateISO){
+ const matches=C.list(bnum).filter(r=>recDateKey(r)==dateISO);
+ if(matches.length<=1)return matches[0]||null;
+ matches.sort((a,b)=>(b.e||b.c||0)-(a.e||a.c||0));
+ const keep=matches[0],dups=matches.slice(1);
+ const bdef=C.base(bnum);
+ const props=(bdef&&bdef.props)||[];
+ dups.forEach(d=>{
+  if(!d||!d.v)return;
+  props.forEach(p=>{
+   const k=p.name;
+   if(p.type=='checkbox'){
+    if(d.v[k]===true||keep.v[k]===true)keep.v[k]=true;
+   }else if(p.type=='relation'){
+    const a=Array.isArray(keep.v[k])?keep.v[k]:[];
+    const b=Array.isArray(d.v[k])?d.v[k]:[];
+    const merged=[...new Set([...a,...b])];
+    if(merged.length)keep.v[k]=merged;
+   }else if(p.type=='multi_select'){
+    const a=Array.isArray(keep.v[k])?keep.v[k]:[];
+    const b=Array.isArray(d.v[k])?d.v[k]:[];
+    const merged=[...new Set([...a,...b])];
+    if(merged.length)keep.v[k]=merged;
+   }else{
+    if((keep.v[k]==null||keep.v[k]==='')&&d.v[k]!=null&&d.v[k]!=='')keep.v[k]=d.v[k];
+   }
+  });
+  if(d.v._body&&d.v._body!==keep.v._body){
+   keep.v._body=keep.v._body? (keep.v._body+'\n\n---\n\n'+d.v._body) : d.v._body;
+  }
+  C.trash(d.id,{noSnap:true});
+ });
+ if(!keep.v['Дата'])keep.v['Дата']={s:dateISO,e:null};
+ if(!keep.v['Дата (День)'])keep.v['Дата (День)']=dateISO;
+ keep.e=Date.now();
+ C.DB.dirty[keep.id]=1;
+ C.inval(bnum);
+ return keep;
+}
+function ensureDayTracker(bnum,dateISO,extraVals){
+ const key=dateISO||todayISO();
+ const existing=mergeTrackerRecords(bnum,key);
+ if(existing)return existing;
+ const vals=Object.assign({'Дата (День)':key,'Дата':{s:key,e:null}},extraVals||{});
+ return C.create(bnum,vals,{noSnap:true,silent:true});
+}
 function ensureTodayRecords(){
  const t=todayISO();
- let r3=C.list(3).find(r=>r.v['Дата']&&String(r.v['Дата'].s||'').slice(0,10)==t);
- let r4=C.list(4).find(r=>r.v['Дата']&&String(r.v['Дата'].s||'').slice(0,10)==t);
- if(!r3)r3=C.create(3,{'Дата (День)':t,'Дата':{s:t,e:null}});
- if(!r4)r4=C.create(4,{'Дата (День)':t,'Дата':{s:t,e:null},'Трекер дня':[r3.id]});
- if(!(r3.v['Духовная практика дня']||[]).includes(r4.id))C.setv(r3,'Духовная практика дня',[r4.id],{noSnap:true});
+ const r3=ensureDayTracker(3,t);
+ const r4=ensureDayTracker(4,t,{'Трекер дня':[r3.id]});
+ const cur3=Array.isArray(r3.v['Духовная практика дня'])?r3.v['Духовная практика дня']:[];
+ if(!cur3.includes(r4.id))C.setv(r3,'Духовная практика дня',[...new Set([...cur3,r4.id])],{noSnap:true});
+ const cur4=Array.isArray(r4.v['Трекер дня'])?r4.v['Трекер дня']:[];
+ if(!cur4.includes(r3.id))C.setv(r4,'Трекер дня',[...new Set([...cur4,r3.id])],{noSnap:true});
  return{r3,r4};
 }
 
@@ -3098,28 +3224,6 @@ document.addEventListener('click',e=>{
  if(t.id=='pray_geo_btn'||t.id=='pr_geo_detect'){detectPrayerGeo();return;}
 },true);
 
-// Drag-and-drop onto Calendar Day Hour Row (reschedule time-block!)
-document.addEventListener('dragover',e=>{
- if(st.dragRec&&st.dragRec.kind=='cal'){
-  const hr=e.target.closest('[data-chour]');
-  if(hr){e.preventDefault();hr.classList.add('drag-over');}
- }
-});
-document.addEventListener('drop',e=>{
- if(st.dragRec&&st.dragRec.kind=='cal'){
-  const hr=e.target.closest('[data-chour]');
-  if(hr){
-   e.preventDefault();hr.classList.remove('drag-over');
-   const hISO=hr.dataset.chour,dp=hr.dataset.cdp,r=C.DB.rec[st.dragRec.id];
-   if(r){
-    C.setv(r,dp,{s:hISO,e:null});
-    if(C.pdef(r.b,'Блок (время)'))C.setv(r,'Блок (время)',{s:hISO,e:null},{noSnap:true});
-    st.dragRec=null;all();toast('⏱ Перенесено на '+hISO.slice(11,16),'ok');
-   }
-  }
- }
-});
-
 // Hotkey 'N' -> Global Quick Capture
 document.addEventListener('keydown',e=>{
  const tag=(document.activeElement&&document.activeElement.tagName)||'';
@@ -3490,7 +3594,7 @@ panel.addEventListener('change',e=>{e.stopPropagation();const p=cur(),d=e.target
 const DAYS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],HAB=['Сон (режим)','Вода (норма)','Питание (чистое)','Витамины','Активность / Зарядка','Уход'];
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const week=()=>{const n=new Date();n.setDate(n.getDate()-(n.getDay()+6)%7);return DAYS.map((t,i)=>{const d=new Date(n);d.setDate(n.getDate()+i);return{t,d:iso(d),n:d.getDate()}})};
-const day=r=>String(r.v['Дата']&&r.v['Дата'].s||'').slice(0,10);
+const day=r=>recDateKey(r);
 const planOn=p=>p&&(p.look&&p.look.planner!=null?p.look.planner:p.id=='P0');
 let editing=false;
 const NAMES={strip:'Лента фото',cards:'Разделы',menu:'Навигация',clock:'Часы',quote:'Цитата',check:'Чек-лист дня',week:'Неделя',habits:'Привычки',cal:'Календарь',gallery:'Вдохновение'};
@@ -3578,7 +3682,7 @@ function planner(){
   else if(d.ci){c.check[+d.ci].done=e.target.checked?iso(new Date()):'';store(p)}
   else if(d.go){editing=false;st.view='page';st.page=d.go;all()}
   else if(d.task){C.setv(C.DB.rec[d.task],'Статус',e.target.checked?'Завершено':'Не начато');redo()}
-  else if(d.hab){let r=C.list(3).find(r=>day(r)==d.d);if(!r)r=C.create(3,{'Дата (День)':d.d,'Дата':{s:d.d,e:null}});C.setv(r,d.hab,!r.v[d.hab]);redo()}
+  else if(d.hab){const r=ensureDayTracker(3,d.d);C.setv(r,d.hab,!r.v[d.hab]);redo()}
   else{const a=e.target.closest('[data-add]');if(a){const v=await ask('Задача на '+a.dataset.add,'');if(v&&v.trim()){C.create(1,{'Название':v.trim(),'Дата':{s:a.dataset.add,e:null},'Статус':'Не начато','Тип':'Задача'});redo()}}}};
 }
 const KEY='lifeos_view_state',F=['sort','colW','vFilter','bmode'];
