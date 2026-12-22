@@ -1,8 +1,8 @@
-// Life OS v6.4.6 · Hardened Offline-First Service Worker
+// Life OS v6.4.9 · Hardened Offline-First Service Worker
 // Раздельные стратегии кэширования, изоляция кэшей, защита приватных данных
 
 const CACHE_PREFIX = 'life-os-';
-const CACHE_VERSION = 'v6-4-6';
+const CACHE_VERSION = 'v6-4-9';
 const STATIC_CACHE = CACHE_PREFIX + 'static-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 const MAX_RUNTIME_ENTRIES = 60;
