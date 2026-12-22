@@ -27,6 +27,38 @@ function hashPin(pin){
  return 'p'+h.toString(36);
 }
 
+function _bufToB64(buf){let s='';const b=new Uint8Array(buf);for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s);}
+function _b64ToBuf(str){const s=atob(str),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b;}
+
+async function hashPinSecure(pin){
+ const raw=String(pin||'');
+ if(!root.crypto||!crypto.subtle)return hashPin(raw);
+ const salt=crypto.getRandomValues(new Uint8Array(16));
+ const iters=120000;
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(raw),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:iters,hash:'SHA-256'},base,256);
+ return 'pbkdf2:'+iters+':'+_bufToB64(salt)+':'+_bufToB64(bits);
+}
+
+async function verifyPin(pin,stored){
+ if(!stored)return{ok:false,needsUpgrade:false};
+ const raw=String(pin||'');
+ if(String(stored).startsWith('pbkdf2:')){
+  if(!root.crypto||!crypto.subtle)return{ok:false,needsUpgrade:false,noCrypto:true};
+  const parts=String(stored).split(':');
+  if(parts.length!==4)return{ok:false,needsUpgrade:false};
+  const iters=parseInt(parts[1],10)||120000;
+  const salt=_b64ToBuf(parts[2]),expected=_b64ToBuf(parts[3]);
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(raw),'PBKDF2',false,['deriveBits']);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:iters,hash:'SHA-256'},base,256));
+  if(bits.length!==expected.length)return{ok:false,needsUpgrade:false};
+  let diff=0;for(let i=0;i<bits.length;i++)diff|=bits[i]^expected[i];
+  return{ok:diff===0,needsUpgrade:false};
+ }
+ const ok=hashPin(raw)===stored;
+ return{ok,needsUpgrade:ok&&!!(root.crypto&&crypto.subtle)};
+}
+
 // A1: Conditional Row / Card Colors
 function evalCondColor(r,v,C,LF){
  if(!r)return'';
@@ -233,7 +265,7 @@ async function geocodeBase(baseNum,C,toast){
    const res=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
    const j=await res.json();
    if(Array.isArray(j)&&j[0]){
-    r.v._geo={lat:+j[0].lat,lng:+j[0].lon};r.e=Date.now();C.DB.dirty[r.id]=1;found++;
+    r.v._geo={lat:+j[0].lat,lng:+j[0].lon};r.e=Date.now();C.DB.dirty[r.id]=1;if(C.touchRev)C.touchRev(r.id);found++;
    }
   }catch(e){}
   await new Promise(ok=>setTimeout(ok,450));
@@ -538,7 +570,7 @@ function renderMasonryView(v,R,H){
  }).join('')}</div>`;
 }
 
-root.V6PART1={playChime,hashPin,evalCondColor,multiSort,addDaysStr,shiftDependentDates,renderFeedView,MAP_STATE,parseCoords,renderMapView,geocodeBase,parseFiles,renderRichBodyV6,inlineFmtV6,renderHeatmap,PRAYER_CITIES,calcPrayerTimes,getHijriDate,renderPrayerWidget,renderRenoDashboard,renderMasonryView};
+root.V6PART1={playChime,hashPin,hashPinSecure,verifyPin,evalCondColor,multiSort,addDaysStr,shiftDependentDates,renderFeedView,MAP_STATE,parseCoords,renderMapView,geocodeBase,parseFiles,renderRichBodyV6,inlineFmtV6,renderHeatmap,PRAYER_CITIES,calcPrayerTimes,getHijriDate,renderPrayerWidget,renderRenoDashboard,renderMasonryView};
 })(typeof window!='undefined'?window:globalThis);
 
 // =========================================================================
@@ -553,14 +585,31 @@ const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth
 const nowISO=()=>{const d=new Date();return todayISO()+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 const P1=()=>root.V6PART1;
 
-function openToolBox(html,maxW=720){
+let _v6Cleanup=null;
+function _clearV6Handlers(box){
+ if(!box)return;
+ box.onclick=null;box.oninput=null;box.onchange=null;box.onkeydown=null;
+}
+function runV6Cleanup(){
+ if(_v6Cleanup){const fn=_v6Cleanup;_v6Cleanup=null;try{fn();}catch(e){}}
+}
+function setV6Cleanup(fn){_v6Cleanup=fn;}
+function openToolBox(html,maxW=720,opts){
+ opts=opts||{};
  const m=$('#v6modal'),box=$('#v6modal_box');
  if(!m||!box)return;
+ if(!opts.keepCleanup)runV6Cleanup();
+ _clearV6Handlers(box);
  box.style.maxWidth=maxW+'px';
  box.innerHTML=html;
  m.className='modal on';
 }
-function closeToolBox(){const m=$('#v6modal');if(m)m.className='modal';}
+function closeToolBox(){
+ runV6Cleanup();
+ const m=$('#v6modal'),box=$('#v6modal_box');
+ _clearV6Handlers(box);
+ if(m)m.className='modal';
+}
 
 // A11: Universal Recurring Templates Runner (Client-side)
 function runRecurringLocal(rules,C,saveRecur){
@@ -614,9 +663,10 @@ function openHistoryModal(r,API){
    const[rid,idx]=x.dataset.histRest.split('|'),rec=C.DB.rec[rid];
    if(rec&&rec.v._hist&&rec.v._hist[+idx]){
     C.snap('Откат к версии');
+    if(C.touchTx)C.touchTx(rec.id);
     const keptHist=rec.v._hist;
     rec.v=JSON.parse(JSON.stringify(rec.v._hist[+idx].v));
-    rec.v._hist=keptHist;rec.e=Date.now();C.DB.dirty[rec.id]=1;C.inval();
+    rec.v._hist=keptHist;rec.e=Date.now();C.DB.dirty[rec.id]=1;if(C.touchRev)C.touchRev(rec.id);C.inval();
     closeToolBox();all();save();toast('↩ Версия восстановлена','ok');
    }
   }
@@ -863,7 +913,7 @@ function openSpacedRepModal(API){
     const rt=+rb.dataset.srRate,newBox=rt===0?0:Math.min(5,boxN+(rt===2?1:0)),days=rt===0?1:SR_DAYS[newBox];
     r.v._sr={box:newBox,reps:((r.v._sr&&r.v._sr.reps)||0)+1,next:P1().addDaysStr(t,days,false)};
     if(r.b==47)C.setv(r,'Дата последнего повторения',{s:t,e:null},{noSnap:true});
-    r.e=Date.now();C.DB.dirty[r.id]=1;save();
+    r.e=Date.now();C.DB.dirty[r.id]=1;if(C.touchRev)C.touchRev(r.id);save();
     idx++;revealed=false;draw();
    }
   };
@@ -949,6 +999,7 @@ function openShoppingModeModal(API){
  openBuys.forEach(r=>{prices[r.id]=Number(r.v['Плановая цена'])||0;});
  const byCat={};
  openBuys.forEach(r=>{const c=r.v['Категория']||'Прочее';(byCat[c]=byCat[c]||[]).push(r);});
+ let isPaying=false;
  function draw(){
   const selIds=Object.keys(checked).filter(id=>checked[id]);
   const sum=selIds.reduce((s,id)=>s+(Number(prices[id])||0),0);
@@ -976,16 +1027,22 @@ function openShoppingModeModal(API){
   bx.onclick=e=>{
    if(e.target.closest('[data-v6close]'))closeToolBox();
    if(e.target.id=='sh_pay'){
+    if(isPaying)return;
     const ids=Object.keys(checked).filter(id=>checked[id]);
-    const tot=ids.reduce((s,id)=>s+(Number(prices[id])||0),0);
-    ids.forEach(id=>{const r=C.DB.rec[id];if(r)C.setv(r,'Статус','Куплено',{noSnap:true});});
-    if(tot>0){
-     const v={'Название':'Покупки ('+ids.length+' поз.)','Тип операции':'Расход','Статус':'Проведено','Сумма':tot,'Дата':{s:nowISO(),e:null},'Покупка':ids};
-     if($('#sh_acc')&&$('#sh_acc').value)v['Счёт']=[$('#sh_acc').value];
-     if($('#sh_cat')&&$('#sh_cat').value)v['Категория и бюджет']=[$('#sh_cat').value];
-     C.create(11,v);
-    }
-    closeToolBox();all();save();toast('✅ Куплено '+ids.length+' поз. · Расход '+Math.round(tot)+' ₽','ok');
+    if(!ids.length)return;
+    isPaying=true;e.target.disabled=true;
+    try{
+     const tot=ids.reduce((s,id)=>s+(Number(prices[id])||0),0);
+     C.snap('Оплата в магазине ('+ids.length+' поз.)');
+     ids.forEach(id=>{const r=C.DB.rec[id];if(r)C.setv(r,'Статус','Куплено',{noSnap:true});});
+     if(tot>0){
+      const v={'Название':'Покупки ('+ids.length+' поз.)','Тип операции':'Расход','Статус':'Проведено','Сумма':tot,'Дата':{s:nowISO(),e:null},'Покупка':ids};
+      if($('#sh_acc')&&$('#sh_acc').value)v['Счёт']=[$('#sh_acc').value];
+      if($('#sh_cat')&&$('#sh_cat').value)v['Категория и бюджет']=[$('#sh_cat').value];
+      C.create(11,v,{noSnap:true});
+     }
+     closeToolBox();all();save();toast('✅ Куплено '+ids.length+' поз. · Расход '+Math.round(tot)+' ₽','ok');
+    }finally{isPaying=false;}
    }
   };
  }
@@ -1038,7 +1095,7 @@ function openBankImportModal(API){
   {kw:'аптека|клиника|инвитро|гемотест',cat:'Здоровье'},
   {kw:'wildberries|ozon|яндекс маркет|золотое яблоко',cat:'Покупки'}
  ];
- let parsed=[];
+ let parsed=[],isBankImporting=false;
  function matchCat(desc){
   const d=String(desc||'').toLowerCase();
   for(const ru of rules){
@@ -1102,14 +1159,21 @@ function openBankImportModal(API){
    if(e.target.closest('[data-v6close]'))closeToolBox();
    if(e.target.id=='bk_addrule'){rules.push({kw:'',cat:''});APP_CFG.bankRules=rules;saveAppMeta();draw();}
    if(e.target.id=='bk_go'){
-    const acc=$('#bk_acc')?$('#bk_acc').value:'';
-    let cnt=0;
-    parsed.filter(x=>x.sel).forEach(x=>{
-     const v={'Название':x.desc,'Тип операции':x.type,'Статус':'Проведено','Сумма':x.sum,'Дата':{s:x.date,e:null}};
-     if(acc)v['Счёт']=[acc];if(x.catId)v['Категория и бюджет']=[x.catId];
-     C.create(11,v,{noSnap:true});cnt++;
-    });
-    closeToolBox();all();save();toast('🏦 Импортировано операций: '+cnt,'ok');
+    if(isBankImporting)return;
+    const toImp=parsed.filter(x=>x.sel);
+    if(!toImp.length){toast('Нет выбранных операций','err');return;}
+    isBankImporting=true;e.target.disabled=true;
+    try{
+     const acc=$('#bk_acc')?$('#bk_acc').value:'';
+     let cnt=0;
+     C.snap('Импорт выписки банка ('+toImp.length+' опер.)');
+     toImp.forEach(x=>{
+      const v={'Название':x.desc,'Тип операции':x.type,'Статус':'Проведено','Сумма':x.sum,'Дата':{s:x.date,e:null}};
+      if(acc)v['Счёт']=[acc];if(x.catId)v['Категория и бюджет']=[x.catId];
+      C.create(11,v,{noSnap:true});cnt++;
+     });
+     closeToolBox();all();save();toast('🏦 Импортировано операций: '+cnt,'ok');
+    }finally{isBankImporting=false;}
    }
   };
  }
@@ -1120,25 +1184,62 @@ function openBankImportModal(API){
 function openCashflowForecastModal(API){
  const{esc,C}=API;
  let horizon=30;
+ const addMonthsClamped=(iso,months)=>{
+  const p=String(iso||'').slice(0,10).split('-').map(Number);
+  if(p.length<3||isNaN(p[0]))return iso;
+  const totalM=(p[0]*12+(p[1]-1))+months;
+  const ty=Math.floor(totalM/12),tm=((totalM%12)+12)%12;
+  const maxD=new Date(Date.UTC(ty,tm+1,0)).getUTCDate();
+  return ty+'-'+pad(tm+1)+'-'+pad(Math.min(p[2],maxD));
+ };
  function draw(){
-  const startBal=C.list(12).filter(a=>a.v['Активен']&&a.v['Валюта']=='RUB (₽)').reduce((s,a)=>s+(Number(C.get(a,'Текущий баланс'))||0),0);
+  const rubAccIds=new Set(C.list(12).filter(a=>a.v['Активен']&&a.v['Валюта']=='RUB (₽)').map(a=>a.id));
+  const startBal=C.list(12).filter(a=>rubAccIds.has(a.id)).reduce((s,a)=>s+(Number(C.get(a,'Текущий баланс'))||0),0);
   const eventsByDay={};
-  const addEv=(iso,delta,label)=>{if(!iso)return;(eventsByDay[iso]=eventsByDay[iso]||[]).push({delta,label});};
+  const addEv=(iso,delta,label)=>{if(!iso||!delta)return;(eventsByDay[iso]=eventsByDay[iso]||[]).push({delta,label});};
+  const isRubOrEmpty=arr=>{
+   if(!Array.isArray(arr)||!arr.length)return true;
+   return arr.some(id=>rubAccIds.has(id));
+  };
   C.list(11).filter(r=>r.v['Статус']=='Запланировано'&&r.v['Дата']&&r.v['Дата'].s).forEach(r=>{
-   const d=String(r.v['Дата'].s).slice(0,10),sm=Number(r.v['Сумма'])||0;
-   addEv(d,r.v['Тип операции']=='Доход'?sm:-sm,'📋 '+(r.v['Название']||'План'));
+   const d=String(r.v['Дата'].s).slice(0,10),sm=C.LF.num(r.v['Сумма']);
+   const tp=r.v['Тип операции'];
+   const srcArr=r.v['Счёт'],dstArr=r.v['Счёт зачисления'];
+   const srcRub=isRubOrEmpty(srcArr);
+   if(tp=='Перевод'){
+    const hasDst=Array.isArray(dstArr)&&dstArr.length>0;
+    const dstRub=hasDst&&dstArr.some(id=>rubAccIds.has(id));
+    if(srcRub&&!dstRub)addEv(d,-sm,'🔁 '+(r.v['Название']||'Перевод'));
+    else if(!srcRub&&dstRub)addEv(d,sm,'🔁 '+(r.v['Название']||'Перевод'));
+    return;
+   }
+   if(!srcRub)return;
+   let delta=-sm;
+   if(tp=='Доход'||tp=='Возврат')delta=sm;
+   else if(tp=='Корректировка')delta=sm;
+   else if(tp=='Погашение долга'){
+    const debtId=(r.v['Долг']||[])[0],debt=debtId?C.DB.rec[debtId]:null;
+    delta=(debt&&debt.v&&debt.v['Направление']=='Мне должны')?sm:-sm;
+   }
+   addEv(d,delta,'📋 '+(r.v['Название']||'План'));
   });
   C.list(58).filter(r=>r.v['Статус']!='Оплачен'&&r.v['Статус']!='Отменён'&&r.v['Срок оплаты']&&r.v['Срок оплаты'].s).forEach(r=>{
-   addEv(String(r.v['Срок оплаты'].s).slice(0,10),Number(r.v['Сумма счёта, ₽'])||0,'💼 '+(r.v['Название / Номер счёта']||'Счёт'));
+   addEv(String(r.v['Срок оплаты'].s).slice(0,10),C.LF.num(r.v['Сумма счёта, ₽']),'💼 '+(r.v['Название / Номер счёта']||'Счёт'));
   });
   const t0=todayISO(),endISO=P1().addDaysStr(t0,horizon,false);
   C.list(56).filter(r=>(r.v['Статус']||'Активна')=='Активна').forEach(r=>{
+   if(!isRubOrEmpty(r.v['Счёт']))return;
    const nx=C.get(r,'Следующее списание');if(!(nx instanceof Date))return;
    let cur=nx.getFullYear()+'-'+pad(nx.getMonth()+1)+'-'+pad(nx.getDate());
-   const per=r.v['Периодичность']||'Ежемесячно',sm=Number(r.v['Сумма платежа, ₽'])||0;
-   for(let k=0;k<10&&cur<=endISO;k++){
+   const per=r.v['Периодичность']||'Ежемесячно',sm=C.LF.num(r.v['Сумма платежа, ₽']);
+   for(let k=0;k<20&&cur<=endISO;k++){
     if(cur>=t0)addEv(cur,-sm,'🔁 '+(r.v['Название']||'Подписка'));
-    cur=P1().addDaysStr(cur,per=='Еженедельно'?7:per=='Ежемесячно'?30:per=='Раз в 3 месяца'?90:365,false);
+    if(per=='Еженедельно')cur=P1().addDaysStr(cur,7,false);
+    else if(per=='Ежемесячно')cur=addMonthsClamped(cur,1);
+    else if(per=='Раз в 3 месяца')cur=addMonthsClamped(cur,3);
+    else if(per=='Раз в полгода')cur=addMonthsClamped(cur,6);
+    else if(per=='Ежегодно')cur=addMonthsClamped(cur,12);
+    else break;
    }
   });
   const pts=[],upcoming=[];
@@ -1210,33 +1311,55 @@ function openSplitTxModal(recId,API){
     <div class="f"><label>Общая сумма чека, ₽</label><input type="number" id="sp_tot" value="${total||''}"></div>
     <div class="f"><label>Счёт (№12)</label><select id="sp_acc"><option value="">— выбрать —</option>${accs.map(a=>`<option value="${a.id}" ${orig&&(orig.v['Счёт']||[]).includes(a.id)?'selected':''}>${esc(a.v['Название'])}</option>`).join('')}</select></div>
    </div>
-   <div class="bsec"><h4>Части чека (распределено ${Math.round(curSum)} ₽${total?(', остаток '+Math.round(total-curSum)+' ₽'):''})</h4>
+   <div class="bsec"><h4 id="sp_hdr">Части чека (распределено ${Math.round(curSum*100)/100} ₽${total?(', остаток '+Math.round((total-curSum)*100)/100+' ₽'):''})</h4>
     ${rows.map((rw,i)=>`<div class="val-row"><input data-sp-t="${i}" value="${esc(rw.title)}" placeholder="Описание"><input type="number" data-sp-s="${i}" value="${rw.sum}" placeholder="₽" style="max-width:95px"><select data-sp-c="${i}"><option value="">— категория —</option>${cats.map(c=>`<option value="${c.id}" ${rw.cat==c.id?'selected':''}>${esc(c.v['Название'])}</option>`).join('')}</select></div>`).join('')}
     <button class="sm sec" id="sp_add">+ Добавить часть</button>
    </div>
   </div>
   <div class="bm-foot"><button class="sec" data-v6close="1">Отмена</button><button id="sp_save">✂️ Создать ${rows.length} операций</button></div>`,640);
   const bx=$('#v6modal_box');
+  let isSplitting=false;
+  const updHdr=()=>{
+   const h=$('#sp_hdr');if(!h)return;
+   const cs=rows.reduce((s,x)=>s+(Number(x.sum)||0),0);
+   h.textContent='Части чека (распределено '+(Math.round(cs*100)/100)+' ₽'+(total?(', остаток '+(Math.round((total-cs)*100)/100)+' ₽'):'')+')';
+  };
   bx.oninput=e=>{
-   if(e.target.id=='sp_tot')total=+e.target.value||0;
+   if(e.target.id=='sp_tot'){total=+e.target.value||0;updHdr();}
    if(e.target.dataset.spT!=null)rows[+e.target.dataset.spT].title=e.target.value;
-   if(e.target.dataset.spS!=null)rows[+e.target.dataset.spS].sum=+e.target.value||0;
+   if(e.target.dataset.spS!=null){rows[+e.target.dataset.spS].sum=+e.target.value||0;updHdr();}
   };
   bx.onchange=e=>{if(e.target.dataset.spC!=null)rows[+e.target.dataset.spC].cat=e.target.value;};
-  bx.onclick=e=>{
+  bx.onclick=async e=>{
    if(e.target.closest('[data-v6close]'))closeToolBox();
    if(e.target.id=='sp_add'){rows.push({title:'',sum:'',cat:''});draw();}
    if(e.target.id=='sp_save'){
-    const acc=$('#sp_acc')?$('#sp_acc').value:'';
-    const dStr=orig&&orig.v['Дата']?orig.v['Дата']:{s:nowISO(),e:null};
-    let cnt=0;
-    rows.filter(x=>Number(x.sum)>0).forEach(x=>{
-     const v={'Название':x.title||'Чек','Тип операции':'Расход','Статус':'Проведено','Сумма':Number(x.sum),'Дата':dStr};
-     if(acc)v['Счёт']=[acc];if(x.cat)v['Категория и бюджет']=[x.cat];
-     C.create(11,v,{noSnap:true});cnt++;
-    });
-    if(orig&&cnt>0)C.setv(orig,'Статус','Отменено',{noSnap:true});
-    closeToolBox();all();save();toast('✂️ Создано операций: '+cnt,'ok');
+    if(isSplitting)return;
+    const validRows=rows.filter(x=>Number(x.sum)>0);
+    if(!validRows.length){toast('Укажи сумму хотя бы для одной части','err');return;}
+    const splitSum=validRows.reduce((s,x)=>s+Number(x.sum),0);
+    let cancelOrig=!!orig;
+    if(orig&&total>0&&Math.abs(splitSum-total)>=0.01){
+     const diff=Math.round((total-splitSum)*100)/100;
+     cancelOrig=await root.V64PRO.UIDialog.confirm(
+      `Сумма частей (${Math.round(splitSum*100)/100} ₽) не совпадает с чеком (${Math.round(total*100)/100} ₽, разница ${diff} ₽).\n\nОтменить исходную операцию? Если нажмёшь «Оставить», она сохранится в базе.`,
+      {title:'⚠️ Сумма не сходится',okText:'Отменить исходную',cancelText:'Оставить исходную'}
+     );
+    }
+    isSplitting=true;e.target.disabled=true;
+    try{
+     const acc=$('#sp_acc')?$('#sp_acc').value:'';
+     const dStr=orig&&orig.v['Дата']?orig.v['Дата']:{s:nowISO(),e:null};
+     C.snap('Разделение чека');
+     let cnt=0;
+     validRows.forEach(x=>{
+      const v={'Название':x.title||'Чек','Тип операции':'Расход','Статус':'Проведено','Сумма':Number(x.sum),'Дата':dStr};
+      if(acc)v['Счёт']=[acc];if(x.cat)v['Категория и бюджет']=[x.cat];
+      C.create(11,v,{noSnap:true});cnt++;
+     });
+     if(orig&&cancelOrig&&cnt>0)C.setv(orig,'Статус','Отменено',{noSnap:true});
+     closeToolBox();all();save();toast('✂️ Создано операций: '+cnt+(orig&&!cancelOrig?' (исходная сохранена)':''),'ok');
+    }finally{isSplitting=false;}
    }
   };
  }
@@ -1297,6 +1420,7 @@ function openDebtCalcModal(recId,API){
 let GYM_IV=null,GYM_REST=0;
 function openGymModeModal(recId,API){
  const{esc,C,title,all,toast,save}=API;
+ runV6Cleanup();
  let ses=recId?C.DB.rec[recId]:C.list(32).find(r=>r.v['Статус']=='В процессе'||r.v['Статус']=='Запланировано');
  if(!ses)ses=C.create(32,{'Название сессии':'Тренировка · '+todayISO(),'Дата':{s:todayISO(),e:null},'Статус':'В процессе','Тип сессии':'Силовая'});
  const exList=C.list(31),prevMap={};
@@ -1326,7 +1450,8 @@ function openGymModeModal(recId,API){
    </div>`).join(''):'<div class="empty-box">Добавь упражнения в базу №31 «Упражнения».</div>'}
    ${logs.length?`<div class="bsec"><h4>Записано сегодня (${logs.length})</h4>${logs.map(l=>`<div class="gr"><span>${esc(l.v['Запись (Упражнение / Сет)'])}</span><b>${l.v['Рабочий вес (кг)']||0} кг × ${l.v['Повторения (факт)']||0} × ${l.v['Подходы (факт)']||0}</b></div>`).join('')}</div>`:''}
   </div>
-  <div class="bm-foot"><button class="sec" data-v6close="1">Свернуть</button><button id="gym_finish">✅ Завершить тренировку</button></div>`,660);
+  <div class="bm-foot"><button class="sec" data-v6close="1">Свернуть</button><button id="gym_finish">✅ Завершить тренировку</button></div>`,660,{keepCleanup:true});
+  setV6Cleanup(()=>{if(GYM_IV){clearInterval(GYM_IV);GYM_IV=null;}});
   $('#v6modal_box').onclick=e=>{
    if(e.target.closest('[data-v6close]')){if(GYM_IV){clearInterval(GYM_IV);GYM_IV=null;}closeToolBox();}
    const rb=e.target.closest('[data-grst]');
@@ -1353,6 +1478,7 @@ function openGymModeModal(recId,API){
 let SK_IV=null,SK_SEC=0;
 function openSkincareTimerModal(API){
  const{esc,C,all,toast,save,ensureDay}=API;
+ runV6Cleanup();
  let slot='☀️ Утро',doneMap={};
  function draw(){
   const items=C.list(33).filter(r=>['Открыто (в работе)','Дома (в запасе)'].includes(r.v['Наличие и статус'])&&(r.v['Этап рутины']||[]).includes(slot))
@@ -1370,7 +1496,8 @@ function openSkincareTimerModal(API){
     <span style="flex:1"><b>${i+1}. ${esc(r.v['Название'])}</b> <small class="cnt">${esc((r.v['Зона']||[]).join(', '))}${r.v['Активные компоненты и заметки']?' · '+esc(r.v['Активные компоненты и заметки']):''}</small></span>
    </label>`).join(''):'<div class="empty-box">В №33 нет активных средств с этапом «'+esc(slot)+'».</div>'}
   </div>
-  <div class="bm-foot"><button class="sec" data-v6close="1">Закрыть</button><button id="sk_fin">✨ Завершить и отметить «Уход» в №3</button></div>`,620);
+  <div class="bm-foot"><button class="sec" data-v6close="1">Закрыть</button><button id="sk_fin">✨ Завершить и отметить «Уход» в №3</button></div>`,620,{keepCleanup:true});
+  setV6Cleanup(()=>{if(SK_IV){clearInterval(SK_IV);SK_IV=null;}});
   const bx=$('#v6modal_box');
   bx.onchange=e=>{if(e.target.dataset.skd){doneMap[e.target.dataset.skd]=e.target.checked;draw();}};
   bx.onclick=e=>{
@@ -1498,6 +1625,7 @@ function openVoiceInputModal(API){
    <button class="sec" data-vc-save="note">📝 В журнал</button>
   </div>
  </div>`,560);
+ setV6Cleanup(()=>{if(rec){try{rec.stop();}catch(x){}rec=null;}});
  const bx=$('#v6modal_box');
  bx.onclick=e=>{
   if(e.target.closest('[data-v6close]')){if(rec)try{rec.stop()}catch(x){}closeToolBox();}
@@ -1547,7 +1675,7 @@ function openArchiveModal(API){
   const up=e.target.closest('[data-unarch-p]');
   if(up){const p=PAGES.find(x=>x.id==up.dataset.unarchP);if(p){delete p.archived;savePageMeta(p.id);all();save();openArchiveModal(API);toast('↩ Страница возвращена','ok');}}
   const ur=e.target.closest('[data-unarch-r]');
-  if(ur){const r=C.DB.rec[ur.dataset.unarchR];if(r){delete r.v._archived;r.e=Date.now();C.DB.dirty[r.id]=1;C.inval();all();save();openArchiveModal(API);toast('↩ Запись возвращена','ok');}}
+  if(ur){const r=C.DB.rec[ur.dataset.unarchR];if(r){if(C.touchTx)C.touchTx(r.id);delete r.v._archived;r.e=Date.now();C.DB.dirty[r.id]=1;if(C.touchRev)C.touchRev(r.id);C.inval();all();save();openArchiveModal(API);toast('↩ Запись возвращена','ok');}}
  };
 }
 
@@ -1685,7 +1813,7 @@ function openQuickCaptureModal(API,initTab){
  draw();
 }
 
-root.V6PART2={openQuickCaptureModal,openToolBox,closeToolBox,runRecurringLocal,recordVersionSnap,openHistoryModal,openPresentation,renderPresSlide,openFocusMode,openDayWizard,openSpacedRepModal,openMenuToShopModal,openWhatToCookModal,openShoppingModeModal,renderTodayKBJUBar,renderPortionScaler,openBankImportModal,openCashflowForecastModal,openSplitTxModal,openDebtCalcModal,openGymModeModal,openSkincareTimerModal,openCycleForecastModal,openKnowledgeGraphModal,openVoiceInputModal,openArchiveModal,openToolsHub};
+root.V6PART2={openQuickCaptureModal,openToolBox,closeToolBox,runV6Cleanup,setV6Cleanup,runRecurringLocal,recordVersionSnap,openHistoryModal,openPresentation,renderPresSlide,openFocusMode,openDayWizard,openSpacedRepModal,openMenuToShopModal,openWhatToCookModal,openShoppingModeModal,renderTodayKBJUBar,renderPortionScaler,openBankImportModal,openCashflowForecastModal,openSplitTxModal,openDebtCalcModal,openGymModeModal,openSkincareTimerModal,openCycleForecastModal,openKnowledgeGraphModal,openVoiceInputModal,openArchiveModal,openToolsHub};
 })(typeof window!='undefined'?window:globalThis);
 
 // =========================================================================
@@ -1700,6 +1828,7 @@ const pad=n=>String(n).padStart(2,'0');
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const nowISO=()=>{const d=new Date();return todayISO()+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 const clone=o=>JSON.parse(JSON.stringify(o));
+function _prepV6Box(box,opts){opts=opts||{};if(!opts.keepCleanup&&root.V6PART2&&root.V6PART2.runV6Cleanup)root.V6PART2.runV6Cleanup();if(!box)return;box.onclick=null;box.oninput=null;box.onchange=null;box.onkeydown=null;}
 
 // -------------------------------------------------------------------------
 // 1. GOOGLE SHEETS 50,000-CHAR SAFETY GUARD + FIXED PRE-EDIT _hist SNAPSHOT
@@ -1790,7 +1919,7 @@ function openAuditLogModal(API){
   });
   const badges={create:'🟢 Создано',edit:'✏️ Изменено',trash:'🗑 В корзину',restore:'♻️ Восстановлено',delete:'⛔ Удалено навсегда',conflict:'⚠️ Конфликт синхр.',meta:'⚙️ Структура'};
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
-  box.style.maxWidth='780px';
+  _prepV6Box(box);box.style.maxWidth='780px';
   box.innerHTML=`<div class="bm-head"><h2>📜 Журнал изменений и удалений (${AUDIT_LOG.length})</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
@@ -1826,9 +1955,10 @@ function openAuditLogModal(API){
     const it=AUDIT_LOG.find(x=>x.id==rb.dataset.alRb);if(!it)return;
     C.snap('Откат из журнала: '+it.recTitle);
     if(it.snapBefore&&it.snapBefore.id){
+     if(C.touchTx)C.touchTx(it.snapBefore.id);
      const restored=clone(it.snapBefore);restored.e=Date.now();
      if(restored.v)delete restored.v._trashed;
-     C.DB.rec[restored.id]=restored;delete C.DB.del[restored.id];C.DB.dirty[restored.id]=1;
+     C.DB.rec[restored.id]=restored;delete C.DB.del[restored.id];C.DB.dirty[restored.id]=1;if(C.touchRev)C.touchRev(restored.id);
      C.inval();all();save();toast('↩ Запись «'+it.recTitle+'» возвращена к состоянию до правки','ok');draw();
     }else if(it.type=='trash'&&C.DB.rec[it.recId]){
      C.restore(it.recId);all();save();toast('♻️ Восстановлено из корзины','ok');draw();
@@ -1846,8 +1976,16 @@ function openReconcileModal(API){
  const{esc,C,all,toast,save}=API;
  const accs=C.list(12).filter(a=>a.v['Активен']);
  const realVals={};
+ const statusHtmlFor=(a,rv)=>{
+  const calc=Math.round((Number(C.get(a,'Текущий баланс'))||0)*100)/100;
+  const hasVal=rv!=null&&rv!==''&&!isNaN(Number(rv));
+  if(!hasVal)return'';
+  const diff=Math.round((Number(rv)-calc)*100)/100;
+  return diff===0?`<span class="chip green">✅ Совпадает</span>`:`<button class="sm" data-rec-fix="${a.id}">⚖️ Выровнять (${diff>0?'+':''}${diff})</button>`;
+ };
  function draw(){
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
+  _prepV6Box(box);
   box.style.maxWidth='720px';
   box.innerHTML=`<div class="bm-head"><h2>⚖️ Сверка баланса счетов с банком</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
@@ -1857,13 +1995,12 @@ function openReconcileModal(API){
     const cur=a.v['Валюта']||'RUB (₽)';
     const rv=realVals[a.id];
     const hasVal=rv!=null&&rv!=='';
-    const diff=hasVal?Math.round((Number(rv)-calc)*100)/100:0;
     return`<div class="bsec" style="padding:9px 12px;margin-bottom:8px">
      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <div><b>💳 ${esc(a.v['Название'])}</b> <small class="cnt">(${esc(cur)})</small><div class="cnt">В системе: <b>${calc.toLocaleString('ru-RU')}</b></div></div>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-       <input type="number" step="any" data-rec-in="${a.id}" value="${hasVal?rv:''}" placeholder="Факт в банке…" style="width:130px;padding:5px 8px;border:1px solid var(--line-d);border-radius:7px;background:var(--input-bg);color:var(--ink);font:inherit">
-       ${hasVal?(diff===0?`<span class="chip green">✅ Совпадает</span>`:`<button class="sm" data-rec-fix="${a.id}">⚖️ Выровнять (${diff>0?'+':''}${diff})</button>`):''}
+       <input type="number" step="any" data-rec-in="${a.id}" value="${hasVal?esc(rv):''}" placeholder="Факт в банке…" style="width:130px;padding:5px 8px;border:1px solid var(--line-d);border-radius:7px;background:var(--input-bg);color:var(--ink);font:inherit">
+       <span data-rec-st="${a.id}">${statusHtmlFor(a,rv)}</span>
       </div>
      </div>
     </div>`;
@@ -1874,8 +2011,9 @@ function openReconcileModal(API){
   box.oninput=e=>{
    if(e.target.dataset.recIn){
     const id=e.target.dataset.recIn;realVals[id]=e.target.value;
-    const pos=e.target.selectionStart;draw();
-    const el=box.querySelector(`[data-rec-in="${id}"]`);if(el){el.focus();try{el.setSelectionRange(pos,pos);}catch(x){}}
+    const a=C.DB.rec[id];
+    const stEl=box.querySelector(`[data-rec-st="${id}"]`);
+    if(a&&stEl)stEl.innerHTML=statusHtmlFor(a,realVals[id]);
    }
   };
   box.onclick=e=>{
@@ -1942,7 +2080,7 @@ function openDbDoctorModal(API){
  function draw(){
   const rep=scanDatabaseHealth(C,title);
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
-  box.style.maxWidth='760px';
+  _prepV6Box(box);box.style.maxWidth='760px';
   const okAll=!rep.broken.length&&!rep.dups.length&&!rep.badVals.length&&!rep.oversized.length;
   box.innerHTML=`<div class="bm-head"><h2>🩺 Доктор базы · Диагностика целостности</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
@@ -1978,14 +2116,15 @@ function openDbDoctorModal(API){
     C.snap('Очистка битых связей');
     let fixed=0;
     rep.broken.forEach(x=>{
+     if(C.touchTx)C.touchTx(x.rec.id);
      const clean=(x.rec.v[x.prop]||[]).filter(id=>C.DB.rec[id]&&!(C.DB.rec[id].v&&C.DB.rec[id].v._trashed));
-     x.rec.v[x.prop]=clean;x.rec.e=Date.now();C.DB.dirty[x.rec.id]=1;fixed+=x.dead.length;
+     x.rec.v[x.prop]=clean;x.rec.e=Date.now();C.DB.dirty[x.rec.id]=1;if(C.touchRev)C.touchRev(x.rec.id);fixed+=x.dead.length;
     });
     C.inval();all();save();toast('🧹 Очищено битых связей: '+fixed,'ok');draw();
    }
    if(e.target.id=='doc_trim_hist'){
     let cnt=0;
-    rep.oversized.forEach(x=>{const r=sanitizeRecordV(x.rec.v);if(r.trimmed){x.rec.e=Date.now();C.DB.dirty[x.rec.id]=1;cnt++;}});
+    rep.oversized.forEach(x=>{const r=sanitizeRecordV(x.rec.v);if(r.trimmed){x.rec.e=Date.now();C.DB.dirty[x.rec.id]=1;if(C.touchRev)C.touchRev(x.rec.id);cnt++;}});
     all();save();toast('✂️ Сжата история в карточках: '+cnt,'ok');draw();
    }
   };
@@ -2022,7 +2161,8 @@ async function exportEncryptedBackup(API){
   }
  }
  try{
-  const plain=JSON.stringify({version:'6.4',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit:AUDIT_LOG});
+  const mediaRegistry=(root.MEDIA_LIB&&root.MEDIA_LIB.exportRegistryCompact)?await root.MEDIA_LIB.exportRegistryCompact():[];
+  const plain=JSON.stringify({version:'6.5.1',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit:AUDIT_LOG,mediaRegistry});
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
   const key=await deriveAesKey(p1,salt);
   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(plain));
@@ -2061,6 +2201,7 @@ function openImportPreviewModal(fileName,rawObj,API){
   else if((rec.e||0)>(cur.e||0))updCnt++;
  });
  const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
+ _prepV6Box(box);
  box.style.maxWidth='600px';
  box.innerHTML=`<div class="bm-head"><h2>🛡 Проверка резервной копии перед импортом</h2><button class="sm sec" data-v6close="1">✕</button></div>
  <div class="bm-body">
@@ -2068,7 +2209,7 @@ function openImportPreviewModal(fileName,rawObj,API){
    <div class="${brokenInFile?'sub-err':'sub-ok'}">${brokenInFile?('⚠️ Найдено повреждённых объектов: '+brokenInFile):'✅ Структура файла целостная и корректная'}</div>
    <div style="font-size:13px;line-height:1.8;margin-top:8px">
     Записей в файле: <b>${userCnt}</b> (из ${basesSet.size} баз) · Настроек/оформления/схемы: <b>${metaCnt}</b><br>
-    Новых записей: <b>+${newCnt}</b> · Обновлений: <b>${updCnt}</b> · Удалений: <b>${Object.keys(impDel).length}</b>${Array.isArray(rawObj.audit)?`<br>Записей журнала действий: <b>${rawObj.audit.length}</b>`:''}
+    Новых записей: <b>+${newCnt}</b> · Обновлений: <b>${updCnt}</b> · Удалений: <b>${Object.keys(impDel).length}</b>${Array.isArray(rawObj.audit)?`<br>Записей журнала действий: <b>${rawObj.audit.length}</b>`:''}${Array.isArray(rawObj.mediaRegistry)&&rawObj.mediaRegistry.length?`<br>Записей реестра медиатеки: <b>${rawObj.mediaRegistry.length}</b>`:''}
    </div>
   </div>
   <div class="callout brown" style="font-size:12px">Перед импортом автоматически создастся точка отката — ты сможешь отменить импорт кнопкой <b>↩</b>.</div>
@@ -2083,15 +2224,35 @@ function openImportPreviewModal(fileName,rawObj,API){
  m.className='modal on';
  const runImport=async(replaceAll)=>{
   if(replaceAll&&!(await root.V64PRO.UIDialog.confirm('Точно заменить ВСЕ текущие данные файлом «'+fileName+'»?\nПеред заменой будет создана точка отката Undo.',{title:'♻️ Полная замена данных',okText:'Заменить',danger:true})))return;
-  C.snap(replaceAll?'Полный импорт бэкапа':'Объединение с бэкапом');
-  if(replaceAll){C.DB.rec={};C.DB.del={};}
+  C.snap(replaceAll?'Полный импорт бэкапа':'Объединение с бэкапом',{full:replaceAll});
+  const nowTs=Date.now();
+  if(replaceAll){
+   const prevIds=Object.keys(C.DB.rec||{});
+   const prevDel={...(C.DB.del||{})};
+   const impIds=new Set();
+   entries.forEach(([id,rec])=>{if(rec&&typeof rec=='object'&&rec.v)impIds.add(id);});
+   C.DB.rec={};C.DB.del=prevDel;
+   if(C.clearRevs)C.clearRevs();
+   prevIds.forEach(oldId=>{
+    if(!impIds.has(oldId)){C.DB.del[oldId]=nowTs;C.DB.dirty[oldId]=1;if(C.touchRev)C.touchRev(oldId);}
+   });
+   if(API.resetLastSync)API.resetLastSync();
+  }
   entries.forEach(([id,rec])=>{
    if(!rec||typeof rec!='object'||!rec.v)return;
    const cur=C.DB.rec[id];
-   if(replaceAll||!cur||(rec.e||0)>=(cur.e||0)){C.DB.rec[id]=rec;C.DB.dirty[id]=1;}
+   if(replaceAll){
+    C.DB.rec[id]={...rec,e:Math.max(Number(rec.e)||0,nowTs)};
+    delete C.DB.del[id];
+    C.DB.dirty[id]=1;if(C.touchRev)C.touchRev(id);
+   }else if(!cur||(rec.e||0)>=(cur.e||0)){
+    if(C.touchTx)C.touchTx(id);
+    C.DB.rec[id]=rec;delete C.DB.del[id];C.DB.dirty[id]=1;if(C.touchRev)C.touchRev(id);
+   }
   });
   Object.entries(impDel).forEach(([id,ts])=>{
-   if(replaceAll||!C.DB.rec[id]||ts>(C.DB.rec[id].e||0)){delete C.DB.rec[id];C.DB.del[id]=ts;C.DB.dirty[id]=1;}
+   const delTs=replaceAll?Math.max(Number(ts)||0,nowTs):ts;
+   if(replaceAll||!C.DB.rec[id]||ts>(C.DB.rec[id].e||0)){if(!replaceAll&&C.touchTx)C.touchTx(id);delete C.DB.rec[id];C.DB.del[id]=delTs;C.DB.dirty[id]=1;if(C.touchRev)C.touchRev(id);}
   });
   if(Array.isArray(rawObj.audit)&&rawObj.audit.length){
    const seen=new Set(AUDIT_LOG.map(x=>x.id));
@@ -2099,8 +2260,13 @@ function openImportPreviewModal(fileName,rawObj,API){
    AUDIT_LOG.sort((a,b)=>b.ts-a.ts);if(AUDIT_LOG.length>250)AUDIT_LOG.length=250;
    if(_auditPersistFn)_auditPersistFn(AUDIT_LOG);
   }
+  let mCnt=0;
+  if(Array.isArray(rawObj.mediaRegistry)&&rawObj.mediaRegistry.length&&root.MEDIA_LIB&&root.MEDIA_LIB.importRegistryMerge){
+   try{mCnt=await root.MEDIA_LIB.importRegistryMerge(rawObj.mediaRegistry);}catch(e){}
+  }
+  if(API.reconcileMediaMeta){try{await API.reconcileMediaMeta();}catch(e){}}
   m.className='modal';applyMeta();all();save();
-  toast('✅ Импортировано записей: '+userCnt+' · настроек: '+metaCnt,'ok');
+  toast('✅ Импортировано записей: '+userCnt+' · настроек: '+metaCnt+(mCnt?' · медиареестр: '+mCnt:''),'ok');
  };
  box.onclick=e=>{
   if(e.target.closest('[data-v6close]')){m.className='modal';return;}
@@ -2207,7 +2373,7 @@ function openQuickActionSheet(recId,API){
  const t0=todayISO();
  const addD=(days)=>{const p=t0.split('-').map(Number),d=new Date(p[0],p[1]-1,p[2]+days);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
  const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
- box.style.maxWidth='460px';
+ _prepV6Box(box);box.style.maxWidth='460px';
  box.innerHTML=`<div class="bm-head"><h2>⚡ ${esc(title(r).slice(0,36))}</h2><button class="sm sec" data-v6close="1">✕</button></div>
  <div class="bm-body">
   ${stP?`<div class="bsec"><h4>Статус (${esc(stP.name)})</h4><div style="display:flex;gap:5px;flex-wrap:wrap">${stOpts.map(o=>`<button class="sm ${r.v[stP.name]==o?'':'sec'}" data-qa-st="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`:''}
@@ -2577,6 +2743,7 @@ const $$=s=>Array.from(document.querySelectorAll(s));
 const pad=n=>String(n).padStart(2,'0');
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const clone=o=>JSON.parse(JSON.stringify(o));
+function _prepV6Box(box,opts){opts=opts||{};if(!opts.keepCleanup&&root.V6PART2&&root.V6PART2.runV6Cleanup)root.V6PART2.runV6Cleanup();if(!box)return;box.onclick=null;box.oninput=null;box.onchange=null;box.onkeydown=null;}
 
 // -------------------------------------------------------------------------
 // 1. UNIFIED ACCESS CONTROL (5.1)
@@ -2686,7 +2853,7 @@ function openConflictModal(API){
  const{esc,C,all,toast,save}=API;
  function draw(){
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
-  box.style.maxWidth='820px';
+  _prepV6Box(box);box.style.maxWidth='820px';
   box.innerHTML=`<div class="bm-head"><h2>⚠️ Конфликты синхронизации (${CONFLICTS.length})</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
    ${CONFLICTS.length?CONFLICTS.map((cf,ci)=>{
@@ -2731,7 +2898,8 @@ function openConflictModal(API){
      });
      chosen.v=sv;chosen.e=now;
     }
-    C.DB.rec[chosen.id]=chosen;delete C.DB.del[chosen.id];C.DB.dirty[chosen.id]=1;
+    if(C.touchTx)C.touchTx(chosen.id);
+    C.DB.rec[chosen.id]=chosen;delete C.DB.del[chosen.id];C.DB.dirty[chosen.id]=1;if(C.touchRev)C.touchRev(chosen.id);
     CONFLICTS.splice(ci,1);
     if(_conflictPersist)_conflictPersist(CONFLICTS);
     C.inval(chosen.b);all();save();
@@ -2841,7 +3009,7 @@ function openNotifCenterModal(API){
   const items=NOTIFS.filter(n=>cat=='all'||n.cat==cat);
   const muted=new Set(APP_CFG.notifMutedCats||[]);
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
-  box.style.maxWidth='740px';
+  _prepV6Box(box);box.style.maxWidth='740px';
   box.innerHTML=`<div class="bm-head"><h2>🔔 Центр уведомлений (${unreadNotifCount()} непрочитанных)</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px">
@@ -2975,7 +3143,7 @@ function openSmartPlannerModal(API){
  function draw(){
   const plan=buildPlan();
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
-  box.style.maxWidth='780px';
+  _prepV6Box(box);box.style.maxWidth='780px';
   box.innerHTML=`<div class="bm-head"><h2>🧭 Умный планировщик дня (Suggest / Mixed)</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
    <div class="grid3" style="margin-bottom:10px">
@@ -3038,10 +3206,10 @@ function openSmartPlannerModal(API){
 async function openSystemHealthModal(API){
  const{esc,C,APP_CFG,all,toast}=API;
  const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
- box.style.maxWidth='720px';
+ _prepV6Box(box);box.style.maxWidth='720px';
  const saveSt=API.getSaveStatus?API.getSaveStatus():{state:'unknown',lastSaved:0,lastError:''};
  const syncInfo=API.getSyncInfo?API.getSyncInfo():{status:'',text:'Локально',queueLen:0,lastSync:0};
- let quotaTxt='Не поддерживается браузером';
+ let quotaTxt='Не поддерживается браузером',persistTxt='неизвестно';
  if(navigator.storage&&navigator.storage.estimate){
   try{
    const est=await navigator.storage.estimate();
@@ -3049,6 +3217,10 @@ async function openSystemHealthModal(API){
    quotaTxt=`${usedMB} МБ из ~${totMB} МБ`;
   }catch(e){}
  }
+ if(navigator.storage&&navigator.storage.persisted){
+  try{persistTxt=(await navigator.storage.persisted())?'🛡 Защищено (persistent)':'⚠️ Обычное (может очищаться ITP без PWA)';}catch(e){}
+ }
+ const pinAlgTxt=!APP_CFG.pinHash?'не задан':String(APP_CFG.pinHash).startsWith('pbkdf2:')?'🛡 PBKDF2-SHA256 (120k)':'⚠️ Старый FNV (обновится при вводе ПИН)';
  let swTxt='Не зарегистрирован (локальный файл или не HTTPS)';
  if('serviceWorker' in navigator){
   try{
@@ -3061,7 +3233,7 @@ async function openSystemHealthModal(API){
  const trashedRecs=C.listTrashed().length;
  const dirtyCnt=Object.keys(C.DB.dirty||{}).length;
 
- box.innerHTML=`<div class="bm-head"><h2>🛡 Центр здоровья и диагностики Life OS v6.4</h2><button class="sm sec" data-v6close="1">✕</button></div>
+ box.innerHTML=`<div class="bm-head"><h2>🛡 Центр здоровья и диагностики Life OS v6.5</h2><button class="sm sec" data-v6close="1">✕</button></div>
  <div class="bm-body">
   <div class="kpi-grid" style="margin-bottom:12px">
    <div class="kpi-card"><div class="kpi-v">${activeRecs}</div><div class="kpi-l">Активных записей (+${metaRecs} мета)</div></div>
@@ -3070,8 +3242,9 @@ async function openSystemHealthModal(API){
    <div class="kpi-card"><div class="kpi-v">${dirtyCnt+syncInfo.queueLen}</div><div class="kpi-l">В очереди отправки</div></div>
   </div>
   <div class="bsec"><h4>Состояние подсистем</h4>
-   <div class="gr"><span class="gk">Версия приложения / схемы:</span><span><b>v6.4.1</b> · Schema v64 · 67 баз · 26 страниц</span></div>
-   <div class="gr"><span class="gk">Локальное хранилище (IndexedDB):</span><span>${esc(quotaTxt)}</span></div>
+   <div class="gr"><span class="gk">Версия приложения / схемы:</span><span><b>v6.5.1</b> · IDB v4 · Чанкинг _body · Синк медиареестра · Schema v64 · 67 баз · 26 страниц</span></div>
+   <div class="gr"><span class="gk">Локальное хранилище (IndexedDB):</span><span>${esc(quotaTxt)} · ${esc(persistTxt)}</span></div>
+   <div class="gr"><span class="gk">Защита ПИН-кода:</span><span>${esc(pinAlgTxt)}</span></div>
    <div class="gr"><span class="gk">Последнее подтверждённое сохранение:</span><span>${saveSt.lastSaved?new Date(saveSt.lastSaved).toLocaleString('ru-RU'):'—'}</span></div>
    <div class="gr"><span class="gk">Сеть и синхронизация:</span><span>${navigator.onLine?'🟢 Онлайн':'🔴 Офлайн'} · ${esc(syncInfo.text)}</span></div>
    <div class="gr"><span class="gk">Service Worker (PWA):</span><span>${esc(swTxt)}</span></div>
@@ -3279,7 +3452,7 @@ function openMissedRecurModal(API){
  function draw(){
   const items=scanMissedRecurring(C);
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
-  box.style.maxWidth='760px';
+  _prepV6Box(box);box.style.maxWidth='760px';
   box.innerHTML=`<div class="bm-head"><h2>🔁 Пропущенные регулярные события (${items.length})</h2><button class="sm sec" data-v6close="1">✕</button></div>
   <div class="bm-body">
    <div class="callout brown" style="font-size:12px">Единый движок повторов (№2 Рутины · №63 Уход · №56 Подписки) с защитой от дублей (<code>_recurKey</code>). Выбери действие для каждого пропущенного события — ничего не создаётся и не списывается без твоего подтверждения.</div>

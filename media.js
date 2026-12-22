@@ -21,10 +21,14 @@
  };
  const _objUrls=new Map();
  const _activeUploads=new Map();
+ const _verifiedFolders=new Set();
+ let _metaSyncHook=null;
+ function setMetaSyncHook(fn){_metaSyncHook=fn;}
+ function _stripThumb(it){if(!it||typeof it!=='object')return null;const c=Object.assign({},it);delete c.thumbDataUrl;return c;}
 
  function openMediaDB(){
   return new Promise((ok,no)=>{
-   const q=indexedDB.open('lifeos',3);
+   const q=indexedDB.open('lifeos',4);
    q.onupgradeneeded=()=>{
     const d=q.result;
     if(!d.objectStoreNames.contains('kv'))d.createObjectStore('kv');
@@ -43,6 +47,12 @@
      const mc=d.createObjectStore('media_cache',{keyPath:'key'});
      mc.createIndex('by_lastUsed','lastUsed',{unique:false});
     }
+    if(!d.objectStoreNames.contains('records')){
+     const rs=d.createObjectStore('records',{keyPath:'id'});
+     rs.createIndex('by_b','b',{unique:false});
+    }
+    if(!d.objectStoreNames.contains('tombstones'))d.createObjectStore('tombstones',{keyPath:'id'});
+    if(!d.objectStoreNames.contains('dirty_ids'))d.createObjectStore('dirty_ids',{keyPath:'id'});
    };
    q.onsuccess=()=>ok(q.result);
    q.onerror=()=>no(q.error);
@@ -65,23 +75,33 @@
    q.onerror=()=>ok(null);
   });
  }
- async function metaPut(item){
+ async function metaPut(item,opts){
+  opts=opts||{};
   const d=await openMediaDB();
-  return new Promise((ok,no)=>{
+  const saved=await new Promise((ok,no)=>{
    const tx=d.transaction('media_meta','readwrite');
    tx.objectStore('media_meta').put(item);
    tx.oncomplete=()=>ok(item);
    tx.onerror=()=>no(tx.error);
   });
+  if(!opts.skipHook&&_metaSyncHook&&item&&item.mediaId&&item.fileId){
+   try{_metaSyncHook('put',_stripThumb(item));}catch(e){}
+  }
+  return saved;
  }
- async function metaDel(mediaId){
+ async function metaDel(mediaId,opts){
+  opts=opts||{};
   const d=await openMediaDB();
-  return new Promise((ok,no)=>{
+  const res=await new Promise((ok,no)=>{
    const tx=d.transaction('media_meta','readwrite');
    tx.objectStore('media_meta').delete(mediaId);
    tx.oncomplete=()=>ok(true);
    tx.onerror=()=>no(tx.error);
   });
+  if(!opts.skipHook&&_metaSyncHook&&mediaId){
+   try{_metaSyncHook('del',mediaId);}catch(e){}
+  }
+  return res;
  }
 
  async function cacheGet(key){
@@ -117,15 +137,22 @@
   let total=all.reduce((s,x)=>s+(x.size||0),0);
   if(total>maxBytes){
    all.sort((a,b)=>(a.lastUsed||0)-(b.lastUsed||0));
+   // Оригинал, которого нет на Диске, из кэша не удаляем: другой копии может не быть
+   const safe=new Set((await metaGetAll()).filter(m=>m.syncStatus==='synced').map(m=>m.mediaId+':full'));
    const tx=d.transaction('media_cache','readwrite'),st=tx.objectStore('media_cache');
    for(const it of all){
     if(total<=maxBytes*0.85)break;
+    if(String(it.key).endsWith(':full')&&!safe.has(it.key))continue;
     st.delete(it.key);
     total-=(it.size||0);
    }
   }
  }
  async function cacheDel(mediaId){
+  for(const k of [mediaId+':thumb',mediaId+':full']){
+   const u=_objUrls.get(k);
+   if(u){try{URL.revokeObjectURL(u);}catch(e){}_objUrls.delete(k);}
+  }
   const d=await openMediaDB();
   return new Promise(ok=>{
    const tx=d.transaction('media_cache','readwrite');
@@ -231,6 +258,7 @@
   if(revoke&&tok&&window.google&&window.google.accounts&&window.google.accounts.oauth2){
    try{window.google.accounts.oauth2.revoke(tok,()=>{});}catch(e){}
   }
+  _verifiedFolders.clear();
   revokeAllObjectUrls();
  }
 
@@ -261,49 +289,88 @@
    const cj=await cr.json();
    return cj.id;
   },
-  async ensureFolderTree(APP_CFG,saveAppMeta){
+  async _ensureFolderValid(f,key,name,parentId,forceVerify){
+   const curId=f[key];
+   if(curId&&(forceVerify||!_verifiedFolders.has(curId))){
+    const chk=await this.checkExists(curId);
+    if(chk.exists){_verifiedFolders.add(curId);return false;}
+    if(!chk.error){_verifiedFolders.delete(curId);delete f[key];}
+    else{return false;} // временная ошибка сети — не плодим дубликаты папок
+   }
+   if(!f[key]){
+    f[key]=await this._findOrCreateFolder(name,parentId);
+    _verifiedFolders.add(f[key]);
+    return true;
+   }
+   return false;
+  },
+  async ensureFolderTree(APP_CFG,saveAppMeta,opts){
+   opts=opts||{};
+   const force=!!opts.forceVerify,onlyAlb=opts.onlyAlbum||null;
    APP_CFG.mediaFolders=APP_CFG.mediaFolders||{};
    const f=APP_CFG.mediaFolders;
-   if(!f._root)f._root=await this._findOrCreateFolder('Life OS',null);
-   if(!f._media)f._media=await this._findOrCreateFolder('Media Library',f._root);
-   for(const alb of ALBUMS){
-    const parent=(alb==='Documents'||alb==='Backups')?f._root:f._media;
-    if(!f[alb])f[alb]=await this._findOrCreateFolder(alb,parent);
+   let dirty=false;
+   const oldRoot=f._root;
+   if(await this._ensureFolderValid(f,'_root','Life OS',null,force))dirty=true;
+   if(oldRoot&&oldRoot!==f._root){
+    delete f._media;
+    ALBUMS.forEach(a=>delete f[a]);
+    dirty=true;
    }
-   if(saveAppMeta)saveAppMeta();
+   const needMedia=!onlyAlb||(onlyAlb!=='Documents'&&onlyAlb!=='Backups');
+   if(needMedia){
+    const oldMedia=f._media;
+    if(await this._ensureFolderValid(f,'_media','Media Library',f._root,force))dirty=true;
+    if(oldMedia&&oldMedia!==f._media){
+     ALBUMS.forEach(a=>{if(a!=='Documents'&&a!=='Backups')delete f[a];});
+     dirty=true;
+    }
+   }
+   const targets=onlyAlb?[onlyAlb]:ALBUMS;
+   for(const alb of targets){
+    const parent=(alb==='Documents'||alb==='Backups')?f._root:f._media;
+    if(await this._ensureFolderValid(f,alb,alb,parent,force))dirty=true;
+   }
+   if(dirty&&saveAppMeta)saveAppMeta();
    return f;
   },
   async upload(file,album,APP_CFG,saveAppMeta,onProgress,signal){
-   const folders=await this.ensureFolderTree(APP_CFG,saveAppMeta);
-   const parentId=folders[album]||folders['Other'];
-   const meta={name:file.name,parents:[parentId]};
-   if(file.size>1024*1024){
-    const initRes=await this._fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size',{
-     method:'POST',
-     headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':file.type||'application/octet-stream','X-Upload-Content-Length':String(file.size)},
-     body:JSON.stringify(meta),signal
-    });
-    if(!initRes.ok)throw Error('Resumable init failed ('+initRes.status+')');
-    const loc=initRes.headers.get('Location');
-    if(!loc)throw Error('Drive API не вернул resumable Location');
-    if(onProgress)onProgress(35);
-    const upRes=await fetch(loc,{method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream'},body:file,signal});
-    if(!upRes.ok)throw Error('Resumable PUT failed ('+upRes.status+')');
-    if(onProgress)onProgress(100);
-    return await upRes.json();
-   }else{
-    const boundary='lifeos_ml_'+Date.now().toString(36);
-    const head=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${file.type||'application/octet-stream'}\r\n\r\n`;
-    const tail=`\r\n--${boundary}--`;
-    const body=new Blob([head,file,tail],{type:'multipart/related; boundary='+boundary});
-    if(onProgress)onProgress(40);
-    const res=await this._fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size',{
-     method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body,signal
-    });
-    if(!res.ok)throw Error('Multipart upload failed ('+res.status+')');
-    if(onProgress)onProgress(100);
-    return await res.json();
+   const useAlb=(album&&ALBUMS.includes(album))?album:'Other';
+   for(let attempt=0;attempt<2;attempt++){
+    const folders=await this.ensureFolderTree(APP_CFG,saveAppMeta,{forceVerify:attempt>0,onlyAlbum:useAlb});
+    const parentId=folders[useAlb]||folders['Other'];
+    const meta={name:file.name,parents:[parentId]};
+    if(file.size>1024*1024){
+     const initRes=await this._fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size',{
+      method:'POST',
+      headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':file.type||'application/octet-stream','X-Upload-Content-Length':String(file.size)},
+      body:JSON.stringify(meta),signal
+     });
+     if(initRes.status===404&&attempt===0){_verifiedFolders.delete(parentId);continue;}
+     if(!initRes.ok)throw Error('Resumable init failed ('+initRes.status+')');
+     const loc=initRes.headers.get('Location');
+     if(!loc)throw Error('Drive API не вернул resumable Location');
+     if(onProgress)onProgress(35);
+     const upRes=await fetch(loc,{method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream'},body:file,signal});
+     if(!upRes.ok)throw Error('Resumable PUT failed ('+upRes.status+')');
+     if(onProgress)onProgress(100);
+     return await upRes.json();
+    }else{
+     const boundary='lifeos_ml_'+Date.now().toString(36);
+     const head=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${file.type||'application/octet-stream'}\r\n\r\n`;
+     const tail=`\r\n--${boundary}--`;
+     const body=new Blob([head,file,tail],{type:'multipart/related; boundary='+boundary});
+     if(onProgress)onProgress(40);
+     const res=await this._fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size',{
+      method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body,signal
+     });
+     if(res.status===404&&attempt===0){_verifiedFolders.delete(parentId);continue;}
+     if(!res.ok)throw Error('Multipart upload failed ('+res.status+')');
+     if(onProgress)onProgress(100);
+     return await res.json();
+    }
    }
+   throw Error('Не удалось загрузить файл: папка Google Drive недоступна');
   },
   async fetchBlob(fileId){
    const res=await this._fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
@@ -452,23 +519,45 @@
  function openMediaLibraryModal(API,opts={}){
   const{esc,C,PAGES,APP_CFG,saveAppMeta,toast}=API;
   const onPick=opts.onPick||null;
-  let curAlbum=opts.album||'ALL',q='',onlyFav=false,selectedId=null,healthReport=null,uploadingText='';
+  let curAlbum=opts.album||'ALL',q='',onlyFav=false,selectedId=null,healthReport=null,uploadingText='',renderSeq=0,lastItems=[],lastUsages={};
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
   box.style.maxWidth='940px';
+  box.onkeydown=null;box.oninput=null;box.onchange=null;
 
-  async function draw(){
-   const items=await metaGetAll();
-   const usages=scanUsages(C,PAGES);
-   const cStats=await cacheStats();
-   const filtered=items.filter(it=>{
+  function filterItems(items){
+   const ql=q.toLowerCase();
+   return items.filter(it=>{
     if(curAlbum!=='ALL'&&it.album!==curAlbum)return false;
     if(onlyFav&&!it.favorite)return false;
-    if(q){
+    if(ql){
      const s=(it.filename+' '+(it.tags||[]).join(' ')+' '+it.album).toLowerCase();
-     if(!s.includes(q.toLowerCase()))return false;
+     if(!s.includes(ql))return false;
     }
     return true;
    });
+  }
+  function renderGridCards(filtered,usages){
+   return filtered.length?filtered.map(it=>{
+    const uCnt=(usages[it.mediaId]||[]).length;
+    const isImg=(it.mime||'').startsWith('image/');
+    return`<div class="card" data-ml-sel="${it.mediaId}" style="padding:8px;${selectedId===it.mediaId?'border-color:var(--brown);box-shadow:0 0 0 2px var(--brown-bg)':''}">
+     ${isImg?`<img class="card-img" data-media-id="${it.mediaId}" data-media-var="thumb" src="${esc(it.thumbDataUrl||'')}" loading="lazy" style="height:105px;margin:-8px -8px 6px;width:calc(100% + 16px)">`
+      :`<div style="height:105px;display:flex;align-items:center;justify-content:center;font-size:32px;background:var(--th-bg);margin:-8px -8px 6px;border-bottom:1px solid var(--line)">📄</div>`}
+     <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.favorite?'⭐ ':''}${esc(it.filename)}</div>
+     <div class="cnt" style="font-size:10.8px">${esc(it.album)} · ${(it.size/1024).toFixed(0)} КБ · ${uCnt?`🔗 ${uCnt}`:'не исп.'}</div>
+     ${onPick?`<button class="sm" style="width:100%;margin-top:6px" data-ml-pick="${it.mediaId}">Выбрать</button>`:''}
+    </div>`;
+   }).join(''):'<div class="empty-box" style="grid-column:1/-1">В этом альбоме пока нет файлов. Загрузи фото или перетащи их в область выше.</div>';
+  }
+
+  async function draw(){
+   const mySeq=++renderSeq;
+   const items=await metaGetAll();
+   const usages=scanUsages(C,PAGES);
+   const cStats=await cacheStats();
+   if(mySeq!==renderSeq)return;
+   lastItems=items;lastUsages=usages;
+   const filtered=filterItems(items);
    const sel=selectedId?items.find(x=>x.mediaId===selectedId):null;
    const cid=APP_CFG.oauthClientId||'';
    const authBadge=isTokenValid()
@@ -522,18 +611,8 @@
     ${healthReport?`<div class="callout brown" style="font-size:12px;margin-bottom:10px"><b>🩺 Проверка медиатеки:</b> ${esc(healthReport)}</div>`:''}
 
     <div style="display:grid;grid-template-columns:${sel?'1fr 270px':'1fr'};gap:12px;align-items:start">
-     <div class="gal sz-sm" style="max-height:370px;overflow-y:auto;padding-right:2px">
-      ${filtered.length?filtered.map(it=>{
-       const uCnt=(usages[it.mediaId]||[]).length;
-       const isImg=(it.mime||'').startsWith('image/');
-       return`<div class="card" data-ml-sel="${it.mediaId}" style="padding:8px;${selectedId===it.mediaId?'border-color:var(--brown);box-shadow:0 0 0 2px var(--brown-bg)':''}">
-        ${isImg?`<img class="card-img" data-media-id="${it.mediaId}" data-media-var="thumb" src="${esc(it.thumbDataUrl||'')}" loading="lazy" style="height:105px;margin:-8px -8px 6px;width:calc(100% + 16px)">`
-         :`<div style="height:105px;display:flex;align-items:center;justify-content:center;font-size:32px;background:var(--th-bg);margin:-8px -8px 6px;border-bottom:1px solid var(--line)">📄</div>`}
-        <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.favorite?'⭐ ':''}${esc(it.filename)}</div>
-        <div class="cnt" style="font-size:10.8px">${esc(it.album)} · ${(it.size/1024).toFixed(0)} КБ · ${uCnt?`🔗 ${uCnt}`:'не исп.'}</div>
-        ${onPick?`<button class="sm" style="width:100%;margin-top:6px" data-ml-pick="${it.mediaId}">Выбрать</button>`:''}
-       </div>`;
-      }).join(''):'<div class="empty-box" style="grid-column:1/-1">В этом альбоме пока нет файлов. Загрузи фото или перетащи их в область выше.</div>'}
+     <div id="ml_gal" class="gal sz-sm" style="max-height:370px;overflow-y:auto;padding-right:2px">
+      ${renderGridCards(filtered,usages)}
      </div>
 
      ${sel?(()=>{
@@ -668,15 +747,19 @@
      try{
       const j=JSON.parse(await f.text());
       if(!Array.isArray(j.items))throw Error('Неверный формат реестра');
-      for(const it of j.items){if(it&&it.mediaId)await metaPut(it);}
-      toast('✅ Восстановлено записей реестра: '+j.items.length,'ok');draw();
+      const cnt=await importRegistryMerge(j.items);
+      toast('✅ Восстановлено записей реестра: '+cnt,'ok');draw();
      }catch(err){toast('Ошибка импорта реестра: '+err.message,'err');}
     };
     inp.click();return;
    }
   };
   box.oninput=e=>{
-   if(e.target.id==='ml_q'){q=e.target.value;draw();}
+   if(e.target.id==='ml_q'){
+    q=e.target.value;
+    const gal=$('#ml_gal');
+    if(gal){gal.innerHTML=renderGridCards(filterItems(lastItems),lastUsages);hydrateMediaNodes(APP_CFG);}
+   }
   };
   box.onchange=async e=>{
    if(e.target.id==='ml_alb'){curAlbum=e.target.value;draw();return;}
@@ -717,9 +800,10 @@
 
  function openNotionImportModal(API){
   const{esc,C,all,toast,save}=API;
-  let parsedFiles=[],targetBase=1,fieldMap={},dupCount=0,previewRows=[];
+  let parsedFiles=[],targetBase=1,fieldMap={},dupCount=0,previewRows=[],isImporting=false;
   const m=$('#v6modal'),box=$('#v6modal_box');if(!m||!box)return;
   box.style.maxWidth='840px';
+  box.onkeydown=null;box.oninput=null;box.onchange=null;
 
   function computePreview(){
    previewRows=[];dupCount=0;fieldMap={};
@@ -798,45 +882,88 @@
   box.onclick=async e=>{
    if(e.target.closest('[data-v6close]')){m.className='modal';return;}
    if(e.target.id==='ni_run'){
+    if(isImporting)return;
+    const btn=e.target;
     const toAdd=previewRows.filter(x=>!x.isDup);
     if(!toAdd.length){toast('Новых записей для импорта нет','err');return;}
     const ok=await root.V64PRO.UIDialog.confirm(`Импортировать ${toAdd.length} новых записей в базу №${targetBase}? Перед импортом будет создана точка отката Undo.`,{title:'📥 Подтверждение импорта из Notion',okText:'Импортировать'});
     if(!ok)return;
-    C.snap('Импорт из Notion в №'+targetBase);
-    const b=C.base(targetBase),tp=b.props.find(p=>p.type==='title');
-    let added=0;
-    toAdd.forEach(item=>{
-     const vals={};
-     if(item.kind==='md'){
-      if(tp)vals[tp.name]=item.title;
-      vals._body=item.body||'';
-     }else{
-      Object.entries(fieldMap).forEach(([csvH,propN])=>{
-       if(!propN||!item.data[csvH])return;
-       const pdef=b.props.find(p=>p.name===propN);if(!pdef)return;
-       const raw=String(item.data[csvH]).trim();
-       if(pdef.type==='number')vals[propN]=Number(raw.replace(',','.'))||0;
-       else if(pdef.type==='checkbox')vals[propN]=['true','yes','1','да','✓'].includes(raw.toLowerCase());
-       else if(pdef.type==='multi_select')vals[propN]=raw.split(',').map(x=>x.trim()).filter(Boolean);
-       else if(pdef.type==='date')vals[propN]={s:raw.slice(0,10),e:null};
-       else vals[propN]=raw;
-      });
-      if(tp&&!vals[tp.name])vals[tp.name]=item.title;
-     }
-     C.create(targetBase,vals);added++;
-    });
-    all();save();m.className='modal';
-    toast(`✅ Импортировано из Notion: ${added} записей в №${targetBase}`,'ok');
+    isImporting=true;btn.disabled=true;
+    try{
+     C.snap('Импорт из Notion в №'+targetBase);
+     const b=C.base(targetBase),tp=b.props.find(p=>p.type==='title');
+     let added=0;
+     toAdd.forEach(item=>{
+      const vals={};
+      if(item.kind==='md'){
+       if(tp)vals[tp.name]=item.title;
+       vals._body=item.body||'';
+      }else{
+       Object.entries(fieldMap).forEach(([csvH,propN])=>{
+        if(!propN||!item.data[csvH])return;
+        const pdef=b.props.find(p=>p.name===propN);if(!pdef)return;
+        const raw=String(item.data[csvH]).trim();
+        if(pdef.type==='number'){const n=parseFloat(raw.replace(/[\s\u00a0\u202f]+/g,'').replace(',','.'));vals[propN]=Number.isFinite(n)?n:0;}
+        else if(pdef.type==='checkbox')vals[propN]=['true','yes','1','да','✓'].includes(raw.toLowerCase());
+        else if(pdef.type==='multi_select')vals[propN]=raw.split(',').map(x=>x.trim()).filter(Boolean);
+        else if(pdef.type==='date')vals[propN]={s:raw.slice(0,10),e:null};
+        else vals[propN]=raw;
+       });
+       if(tp&&!vals[tp.name])vals[tp.name]=item.title;
+      }
+      C.create(targetBase,vals);added++;
+     });
+     all();save();m.className='modal';
+     toast(`✅ Импортировано из Notion: ${added} записей в №${targetBase}`,'ok');
+    }finally{
+     isImporting=false;if(btn)btn.disabled=false;
+    }
    }
   };
   draw();
+ }
+
+ async function exportRegistryCompact(){
+  const items=await metaGetAll();
+  return items.map(x=>_stripThumb(x));
+ }
+ async function importRegistryMerge(items,opts){
+  opts=opts||{};
+  if(!Array.isArray(items)||!items.length)return 0;
+  let count=0;
+  for(const it of items){
+   if(!it||!it.mediaId)continue;
+   const cur=await metaGet(it.mediaId);
+   if(!cur||(Number(it.updatedAt)||0)>=(Number(cur.updatedAt)||0)){
+    const merged=cur&&!it.thumbDataUrl&&cur.thumbDataUrl?Object.assign({},it,{thumbDataUrl:cur.thumbDataUrl}):it;
+    await metaPut(merged,{skipHook:!!opts.skipHook});count++;
+   }
+  }
+  return count;
+ }
+ async function applyRemoteMediaMeta(updates,deletedIds){
+  let updated=0,deleted=0;
+  if(Array.isArray(updates)&&updates.length){
+   updated=await importRegistryMerge(updates,{skipHook:true});
+  }
+  if(Array.isArray(deletedIds)&&deletedIds.length){
+   for(const mid of deletedIds){
+    if(!mid)continue;
+    await metaDel(mid,{skipHook:true});
+    await cacheDel(mid);
+    deleted++;
+   }
+  }
+  return{updated,deleted};
  }
 
  root.MEDIA_LIB={
   ALBUMS,GoogleDriveOAuthAdapter,
   connectOAuth,disconnectOAuth,isTokenValid,
   uploadFiles,resolveMediaUrl,hydrateMediaNodes,
-  scanUsages,metaGetAll,metaGet,cacheStats,revokeAllObjectUrls,
+  scanUsages,metaGetAll,metaGet,exportRegistryCompact,importRegistryMerge,
+  setMetaSyncHook,applyRemoteMediaMeta,
+  cacheStats,revokeAllObjectUrls,
   openMediaLibraryModal,openNotionImportModal
  };
 })(window);

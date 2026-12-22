@@ -2,7 +2,7 @@
 // Раздельные стратегии кэширования, изоляция кэшей, защита приватных данных
 
 const CACHE_PREFIX = 'life-os-';
-const CACHE_VERSION = 'v6-4-9';
+const CACHE_VERSION = 'v6-5-1';
 const STATIC_CACHE = CACHE_PREFIX + 'static-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 const MAX_RUNTIME_ENTRIES = 60;
@@ -23,10 +23,13 @@ const PRECACHE_URLS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(STATIC_CACHE).then((cache) =>
-      Promise.allSettled(
+      Promise.all(
         PRECACHE_URLS.map((url) =>
           fetch(url, { cache: 'no-cache' }).then((res) => {
-            if (res && res.ok) return cache.put(url, res);
+            if (!res || !res.ok) {
+              throw new Error('Precache failed for ' + url + ': ' + (res ? res.status : 'no response'));
+            }
+            return cache.put(url, res);
           })
         )
       )
@@ -37,13 +40,13 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k.startsWith(CACHE_PREFIX) && k !== STATIC_CACHE && k !== RUNTIME_CACHE)
-          .map((k) => caches.delete(k))
-      )
-    ).then(() => self.clients.claim())
+    caches.keys().then((keys) => {
+      const oldCaches = keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== STATIC_CACHE && k !== RUNTIME_CACHE);
+      return Promise.all(oldCaches.map((k) => caches.delete(k))).then(() => {
+        // Вызываем claim() только при обновлении существующей версии, чтобы первый визит не вызывал перезагрузку.
+        if (oldCaches.length > 0) return self.clients.claim();
+      });
+    })
   );
 });
 
@@ -107,9 +110,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Статические ресурсы оболочки (CSS, JS, JSON, иконки): Stale-While-Revalidate
+  // 2. Статические ресурсы оболочки (CSS, JS, JSON, иконки): Stale-While-Revalidate (сначала RUNTIME_CACHE, потом STATIC_CACHE)
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.open(RUNTIME_CACHE)
+      .then((rt) => rt.match(req))
+      .then((rtHit) => rtHit || caches.open(STATIC_CACHE).then((st) => st.match(req)))
+      .then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
           if (res && res.ok && res.type === 'basic') {

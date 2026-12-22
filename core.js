@@ -24,9 +24,10 @@ function fmtD(d,f){if(!isDate(d))return'';const M={GGGG:isoY(d),YYYY:d.getFullYe
 function isoW(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);return Math.ceil(((t-Date.UTC(t.getUTCFullYear(),0,1))/864e5+1)/7)}
 const U={days:864e5,hours:36e5,minutes:6e4,weeks:6048e5};
 function dBetween(a,b,u){if(!isDate(a)||!isDate(b))return null;if(u=='months')return (a.getFullYear()-b.getFullYear())*12+a.getMonth()-b.getMonth();if(u=='years')return a.getFullYear()-b.getFullYear();if(u=='days'||u=='weeks'){const ua=Date.UTC(a.getFullYear(),a.getMonth(),a.getDate()),ub=Date.UTC(b.getFullYear(),b.getMonth(),b.getDate());return Math.trunc((ua-ub)/(U[u]||U.days))}return Math.trunc((a-b)/(U[u]||U.days))}
-function dAdd(d,n,u){const r=new Date(d);if(u=='months')r.setMonth(r.getMonth()+n);else if(u=='years')r.setFullYear(r.getFullYear()+n);else r.setTime(r.getTime()+n*(U[u]||U.days));return r}
+function dAdd(d,n,u){if(!isDate(d)||isNaN(d))return null;const r=new Date(d);if(u=='months'||u=='years'){const step=Math.trunc(num(n));const day=r.getDate();const totalM=r.getFullYear()*12+r.getMonth()+(u=='years'?step*12:step);const ty=Math.floor(totalM/12),tm=((totalM%12)+12)%12;const maxD=new Date(ty,tm+1,0).getDate();r.setFullYear(ty,tm,Math.min(day,maxD));}else r.setTime(r.getTime()+num(n)*(U[u]||U.days));return r}
 const fmt=v=>v==null?'':isStyled(v)?fmt(v.text):typeof v=='number'?String(+v.toFixed(10)):isDate(v)?fmtD(v,'YYYY-MM-DD'):Array.isArray(v)?v.map(fmt).join(', '):String(v);
-const num=v=>typeof v=='number'?v:typeof v=='boolean'?+v:v==null||v===''?0:parseFloat(String(v).replace(',','.'))||0;
+function parseNum(v){if(typeof v=='number')return Number.isFinite(v)?v:null;if(typeof v=='boolean')return +v;if(v==null||v==='')return null;const s=String(v).replace(/[\s\u00a0\u202f]+/g,'').replace(',','.');if(!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s))return null;const n=parseFloat(s);return Number.isFinite(n)?n:null;}
+const num=v=>{if(typeof v=='number')return Number.isFinite(v)?v:0;if(typeof v=='boolean')return +v;if(v==null||v==='')return 0;const n=parseFloat(String(v).replace(/[\s\u00a0\u202f]+/g,'').replace(',','.'));return Number.isFinite(n)?n:0;};
 const FN={
  if:(c,a,b)=>c?a():b(),ifs:(...a)=>{for(let i=0;i+1<a.length;i+=2)if(a[i]())return a[i+1]();return a.length%2?a[a.length-1]():null},
  empty:v=>isE(v),or:(...a)=>a.some(x=>x()),and:(...a)=>a.every(x=>x()),not:v=>!v,
@@ -45,7 +46,7 @@ function run(ast,env){switch(ast[0]){
  case'u':{const v=run(ast[2],env);return ast[1]=='-'?-num(v):!v}
  case'?':return run(ast[1],env)?run(ast[2],env):run(ast[3],env);
  case'b':{const o=ast[1];if(o=='&&')return run(ast[2],env)&&run(ast[3],env);if(o=='||')return run(ast[2],env)||run(ast[3],env);
-  const a=run(ast[2],env),b=run(ast[3],env);switch(o){case'+':return(typeof a=='string'||typeof b=='string'||isStyled(a)||isStyled(b))?fmt(a)+fmt(b):num(a)+num(b);case'-':return isDate(a)&&isDate(b)?a-b:num(a)-num(b);case'*':return num(a)*num(b);case'/':return num(a)/num(b);case'%':return num(a)%num(b);case'^':return num(a)**num(b);
+  const a=run(ast[2],env),b=run(ast[3],env);switch(o){case'+':return(typeof a=='string'||typeof b=='string'||isStyled(a)||isStyled(b))?fmt(a)+fmt(b):num(a)+num(b);case'-':return isDate(a)&&isDate(b)?a-b:num(a)-num(b);case'*':return num(a)*num(b);case'/':{const nb=num(b);return nb===0?null:num(a)/nb}case'%':{const nb=num(b);return nb===0?null:num(a)%nb}case'^':return num(a)**num(b);
    case'==':return eq(a,b);case'!=':return!eq(a,b);case'<':return cmp(a,b)<0;case'>':return cmp(a,b)>0;case'<=':return cmp(a,b)<=0;case'>=':return cmp(a,b)>=0}}
  case'f':{const o=run(ast[1],env);return o==null?null:o[ast[2]]}
  case'ix':return run(ast[1],env)[run(ast[2],env)];
@@ -60,27 +61,36 @@ function run(ast,env){switch(ast[0]){
   switch(n){case'map':return arr.map((x,i)=>run(a[0],L(x,i)));case'filter':return arr.filter((x,i)=>run(a[0],L(x,i)));case'some':return arr.some((x,i)=>run(a[0],L(x,i)));case'every':return arr.every((x,i)=>run(a[0],L(x,i)));case'find':return arr.find((x,i)=>run(a[0],L(x,i)));
    case'sort':return[...arr].sort((x,y)=>a.length?cmp(run(a[0],L(x)),run(a[0],L(y))):cmp(x,y));
    case'style':return{__styled:true,text:isStyled(o)?o.text:fmt(o),styles:(isStyled(o)?o.styles:[]).concat(a.map(x=>String(run(x,env))))};case'empty':return isE(o);case'length':return o==null?0:o.length;case'first':return arr[0];case'last':return arr[arr.length-1];case'at':return arr[num(run(a[0],env))];
-   case'sum':return arr.reduce((s,x)=>s+num(x),0);case'max':return arr.length?Math.max(...arr.map(num)):null;case'min':return arr.length?Math.min(...arr.map(num)):null;case'unique':return[...new Set(arr.map(x=>isDate(x)?+x:x))];case'flat':return arr.flat();
+   case'sum':return arr.reduce((s,x)=>s+num(x),0);case'max':return arr.length?Math.max(...arr.map(num)):null;case'min':return arr.length?Math.min(...arr.map(num)):null;case'unique':{const seen=new Set();return arr.filter(x=>{const k=isDate(x)?'d:'+x.getTime():(x&&typeof x=='object'&&'id'in x)?'id:'+x.id:(isStyled(x)?'s:'+x.text:typeof x+':'+String(x));if(seen.has(k))return false;seen.add(k);return true;});}case'flat':return arr.flat();
    case'includes':{const v=run(a[0],env);const s0=isStyled(o)?o.text:o;return typeof s0=='string'?s0.includes(v):arr.some(x=>eq(x,v))}case'join':return arr.map(fmt).join(a.length?run(a[0],env):', ');case'format':return fmt(o);case'toNumber':return FN.toNumber(o);case'contains':return String(o).includes(run(a[0],env));case'reverse':return[...arr].reverse();case'slice':return arr.slice(...a.map(x=>num(run(x,env))));case'concat':return arr.concat(...a.map(x=>run(x,env)));case'repeat':return String(o||'').repeat(Math.max(0,num(run(a[0],env))));
    default:{const f=FN[n];if(f)return f(o,...a.map(x=>run(x,env)));throw Error('method '+n)}}}}}
-function eq(a,b){if(isDate(a)&&isDate(b))return+a==+b;if(a&&a.id&&b&&b.id)return a.id==b.id;return a==b||(isE(a)&&isE(b))}
+function eq(a,b){if(isDate(a)&&isDate(b))return+a===+b;if(a&&a.id&&b&&b.id)return a.id===b.id;return a===b||(isE(a)&&isE(b))}
 function cmp(a,b){if(isDate(a)||isDate(b))return(+a||0)-(+b||0);if(typeof a=='string'&&typeof b=='string')return a<b?-1:a>b?1:0;return num(a)-num(b)}
 const cache={};
 function compile(src){return cache[src]||(cache[src]=parse(src))}
 function evaluate(src,prop,vars){return run(compile(src),{vars:vars||{},cur:null,idx:0,prop})}
-const api={compile,evaluate,fmt,fmtD,isE,FN,parse};
+const api={compile,evaluate,fmt,fmtD,isE,num,parseNum,FN,parse};
 if(typeof module!='undefined')module.exports=api;else root.LF=api;
 })(this);
 
 (function(root){
 const LF=root.LF||require('./formula.js');
 const S=()=>root.SCHEMA;
-const DB={rec:{},del:{},dirty:{}};let _c={},_busy={},_depGraph={};
+const DB={rec:{},del:{},dirty:{}};let _c={},_busy={},_depGraph={},_listCache={},_listRef=null;
+let _mutSeq=0,_activeTx=null,_txScheduled=false;
+const _recRev=new Map();
+function getRev(id){return _recRev.get(id)||0;}
+function touchRev(id){if(id)_recRev.set(id,++_mutSeq);}
+function clearRevs(){_recRev.clear();}
+function _scheduleTxCommit(){if(_txScheduled)return;_txScheduled=true;const fn=()=>{_txScheduled=false;commitSnap();};if(typeof queueMicrotask=='function')queueMicrotask(fn);else Promise.resolve().then(fn);}
+function touchTx(id){if(!_activeTx||!id||_activeTx.ids.has(id))return;_activeTx.ids.add(id);_activeTx.before[id]={rec:DB.rec[id]?_stripHist(DB.rec[id]):null,del:DB.del[id]||null};}
+function commitSnap(){if(!_activeTx)return;const tx=_activeTx;_activeTx=null;if(!tx.ids.size)return;const changes={};tx.ids.forEach(id=>{const bef=tx.before[id]||{rec:null,del:null};const aft={rec:DB.rec[id]?_stripHist(DB.rec[id]):null,del:DB.del[id]||null};if(JSON.stringify(bef)!==JSON.stringify(aft))changes[id]={before:bef,after:aft};});if(!Object.keys(changes).length)return;HIST.undo.push({label:tx.label||'Действие',ts:tx.ts,changes});if(HIST.undo.length>HIST.max)HIST.undo.shift();HIST.redo=[];_notifyHist();}
 const HIST={undo:[],redo:[],max:40,mute:false};
 const HOOKS={onCreate:null,onChange:null,onHistChange:null,onAudit:null};
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const base=n=>S()[n],props=n=>(base(n)&&base(n).props)||[],pdef=(n,name)=>props(n).find(p=>p.name==name);
-const list=n=>Object.values(DB.rec).filter(r=>r&&r.b==n&&!(r.v&&r.v._trashed)&&!(r.v&&r.v._archived));
+function _syncListRef(){if(_listRef!==DB.rec){_listRef=DB.rec;_listCache={};}}
+function list(n){_syncListRef();const k=String(n);if(_listCache[k])return _listCache[k].slice();const arr=Object.values(DB.rec).filter(r=>r&&r.b==n&&!(r.v&&r.v._trashed)&&!(r.v&&r.v._archived));_listCache[k]=arr;return arr.slice();}
 const listTrashed=()=>Object.values(DB.rec).filter(r=>r&&r.b>0&&r.v&&r.v._trashed).sort((a,b)=>(b.v._trashed||0)-(a.v._trashed||0));
 const toD=(s)=>{if(!s)return null;const m=/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?/.exec(s);if(!m)return null;return new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0))};
 function mkDate(v){if(!v||!v.s)return null;const d=toD(v.s);if(!d)return null;d.start=d;d.end=v.e?toD(v.e):null;return d}
@@ -91,6 +101,15 @@ function _notifyHist(){if(HOOKS.onHistChange)try{HOOKS.onHistChange();}catch(e){
 
 function pushDiff(label,ids,beforeMap){
  if(HIST.mute)return;
+ if(_activeTx){
+  ids.forEach(id=>{
+   if(!_activeTx.ids.has(id)){
+    _activeTx.ids.add(id);
+    _activeTx.before[id]=beforeMap[id]||{rec:null,del:null};
+   }
+  });
+  return;
+ }
  const changes={};
  ids.forEach(id=>{
   const bef=beforeMap[id]||{rec:null,del:null};
@@ -104,14 +123,21 @@ function pushDiff(label,ids,beforeMap){
  _notifyHist();
 }
 
-function snap(label){
+function snap(label,opts){
+ opts=opts||{};
  if(HIST.mute)return;
- const snapRec={};
- Object.keys(DB.rec).forEach(id=>{snapRec[id]=_stripHist(DB.rec[id]);});
- HIST.undo.push({label:label||'Действие',ts:Date.now(),full:true,rec:snapRec,del:_cl(DB.del)});
- if(HIST.undo.length>HIST.max)HIST.undo.shift();
- HIST.redo=[];
- _notifyHist();
+ if(_activeTx)commitSnap();
+ if(opts.full){
+  const snapRec={};
+  Object.keys(DB.rec).forEach(id=>{snapRec[id]=_stripHist(DB.rec[id]);});
+  HIST.undo.push({label:label||'Действие',ts:Date.now(),full:true,rec:snapRec,del:_cl(DB.del)});
+  if(HIST.undo.length>HIST.max)HIST.undo.shift();
+  HIST.redo=[];
+  _notifyHist();
+  return;
+ }
+ _activeTx={label:label||'Действие',ts:Date.now(),before:{},ids:new Set()};
+ _scheduleTxCommit();
 }
 
 function _applyDiffEntry(entry,dir){
@@ -121,7 +147,7 @@ function _applyDiffEntry(entry,dir){
   const rev={label:entry.label,ts,full:true,rec:curRec,del:_cl(DB.del)};
   const changedIds=new Set([...Object.keys(DB.rec),...Object.keys(entry.rec),...Object.keys(DB.del),...Object.keys(entry.del)]);
   DB.rec=_cl(entry.rec);DB.del=_cl(entry.del);
-  changedIds.forEach(id=>{if(DB.rec[id])DB.rec[id].e=ts;else if(DB.del[id])DB.del[id]=ts;DB.dirty[id]=1});
+  changedIds.forEach(id=>{if(DB.rec[id])DB.rec[id].e=ts;else if(DB.del[id])DB.del[id]=ts;DB.dirty[id]=1;touchRev(id);});
   inval();return rev;
  }
  const ch=entry.changes||{};
@@ -129,13 +155,14 @@ function _applyDiffEntry(entry,dir){
   const target=dir=='undo'?ch[id].before:ch[id].after;
   if(target&&target.rec){DB.rec[id]=_cl(target.rec);DB.rec[id].e=ts;delete DB.del[id];}
   else{delete DB.rec[id];if(target&&target.del)DB.del[id]=ts;else delete DB.del[id];}
-  DB.dirty[id]=1;
+  DB.dirty[id]=1;touchRev(id);
  });
  inval();
  return entry;
 }
 
 function undo(){
+ if(_activeTx)commitSnap();
  if(!HIST.undo.length)return null;
  const s=HIST.undo.pop();
  const rev=_applyDiffEntry(s,'undo');
@@ -145,6 +172,7 @@ function undo(){
  return s.label;
 }
 function redo(){
+ if(_activeTx)commitSnap();
  if(!HIST.redo.length)return null;
  const s=HIST.redo.pop();
  const rev=_applyDiffEntry(s,'redo');
@@ -162,7 +190,7 @@ function get(r,name){if(!r||r.b<=0)return null;const p=pdef(r.b,name);if(!p)retu
  if(_busy[k])return null;_busy[k]=1;let v;
  try{switch(p.type){
   case'title':case'text':case'url':case'phone_number':case'email':case'unique_id':v=r.v[name]||'';break;
-  case'number':v=r.v[name]==null||r.v[name]===''?null:+r.v[name];break;
+  case'number':v=LF.parseNum(r.v[name]);break;
   case'checkbox':v=!!r.v[name];break;
   case'select':case'status':v=r.v[name]||(p.type=='status'?statusDefault(p):'');break;
   case'multi_select':v=r.v[name]||[];break;
@@ -176,15 +204,25 @@ function get(r,name){if(!r||r.b<=0)return null;const p=pdef(r.b,name);if(!p)retu
  return _c[k]=v}
 function statusDefault(p){const g=p.opts&&p.opts.status;return p.opts&&p.opts.default||(g&&g.to_do&&g.to_do[0]&&g.to_do[0][0])||''}
 function rollup(r,p){const q=p.roll;if(!q)return null;const items=get(r,q.rel)||[];let vals=items.map(it=>it.prop(q.tprop));const f=vals.flat().filter(x=>!LF.isE(x)&&x!==false);
- switch(q.agg){case'sum':return vals.reduce((s,x)=>s+(+x||0),0);case'count':return items.length;case'max':return f.length?Math.max(...f.map(Number)):null;case'min':return f.length?Math.min(...f.map(Number)):null;
-  case'earliest_date':return f.length?new Date(Math.min(...f.map(Number))):null;case'latest_date':return f.length?new Date(Math.max(...f.map(Number))):null;
-  case'show_unique':return[...new Set(f.map(x=>x instanceof Date?+x:x))];default:return vals.length==1?vals[0]:vals.flat()}}
+ switch(q.agg){case'sum':return vals.flat().reduce((s,x)=>s+LF.num(x),0);case'count':return items.length;
+  case'max':{const ns=f.map(x=>x instanceof Date?x.getTime():LF.parseNum(x)).filter(x=>x!=null);return ns.length?Math.max(...ns):null;}
+  case'min':{const ns=f.map(x=>x instanceof Date?x.getTime():LF.parseNum(x)).filter(x=>x!=null);return ns.length?Math.min(...ns):null;}
+  case'earliest_date':{const ds=f.map(x=>x instanceof Date?x.getTime():NaN).filter(Number.isFinite);return ds.length?new Date(Math.min(...ds)):null;}
+  case'latest_date':{const ds=f.map(x=>x instanceof Date?x.getTime():NaN).filter(Number.isFinite);return ds.length?new Date(Math.max(...ds)):null;}
+  case'show_unique':{const seen=new Set();return f.filter(x=>{const k=x instanceof Date?'d:'+x.getTime():(x&&typeof x=='object'&&'id'in x)?'id:'+x.id:typeof x+':'+String(x);if(seen.has(k))return false;seen.add(k);return true;});}
+  default:return vals.length==1?vals[0]:vals.flat()}}
 function inval(baseNum){
- if(!baseNum){_c={};return}
- const aff=new Set([String(baseNum)]);
- // Propagate 2 hops across related bases so rollups/formulas in dependent bases stay 100% accurate
- for(let hop=0;hop<2;hop++){
-  [...aff].forEach(bn=>{(_depGraph[bn]||[]).forEach(dep=>aff.add(dep))});
+ _syncListRef();
+ if(!baseNum){_c={};_listCache={};return}
+ const start=String(baseNum);
+ delete _listCache[start];
+ const aff=new Set([start]);
+ const q=[start];
+ while(q.length){
+  const cur=q.shift();
+  const deps=_depGraph[cur];
+  if(!deps)continue;
+  deps.forEach(dep=>{if(!aff.has(dep)){aff.add(dep);q.push(dep);}});
  }
  Object.keys(_c).forEach(k=>{const p=k.split('|')[0];if(aff.has(p))delete _c[k]});
 }
@@ -192,9 +230,10 @@ function setv(r,name,val,opts){
  opts=opts||{};
  if(!opts.force&&r&&r.b>0&&base(r.b)&&base(r.b).locked)return;
  if(name&&name.startsWith('_')){
+  touchTx(r.id);
   if(root.V64MOD&&name!='_hist'&&r.b>0)root.V64MOD.recordPreEditSnap(r);
   const befMap=(!opts.noSnap&&name!='_hist')?{[r.id]:{rec:_stripHist(r),del:null}}:null;
-  r.v[name]=val;r.e=Date.now();DB.dirty[r.id]=1;
+  r.v[name]=val;r.e=Date.now();DB.dirty[r.id]=1;touchRev(r.id);
   if(root.V64MOD)root.V64MOD.sanitizeRecordV(r.v);
   if(befMap)pushDiff('Изменение «'+(name=='_body'?'Заметка':name)+'»',[r.id],befMap);
   if(name!='_body'&&name!='_cover'&&name!='_comments'&&name!='_hist')inval(r.b);
@@ -202,6 +241,7 @@ function setv(r,name,val,opts){
  }
  const p=pdef(r.b,name);if(!p)return;
  const prevVal=r.v[name];
+ touchTx(r.id);
  const snapBeforeObj=(!opts.noSnap&&r.b>0)?_stripHist(r):null;
  const affIds=[r.id],befMap={};
  if(!opts.noSnap){
@@ -214,8 +254,8 @@ function setv(r,name,val,opts){
  }
  if(p.type=='relation'){const old=r.v[name]||[];let nw=Array.isArray(val)?val:[];if(p.limit==1&&nw.length>1)nw=nw.slice(-1);
   old.filter(x=>!nw.includes(x)).forEach(id=>rev(DB.rec[id],p,r.id,false));nw.filter(x=>!old.includes(x)).forEach(id=>{const t=DB.rec[id];if(t)rev(t,p,r.id,true)});
-  r.v[name]=nw}else r.v[name]=(p.type=='number'&&val==='')?null:val;
- r.e=Date.now();DB.dirty[r.id]=1;
+  r.v[name]=nw}else r.v[name]=(p.type=='number')?(val===''||val==null?null:LF.parseNum(val)):val;
+ r.e=Date.now();DB.dirty[r.id]=1;touchRev(r.id);
  if(root.V64MOD)root.V64MOD.sanitizeRecordV(r.v);
  if(!opts.noSnap)pushDiff('Изменение «'+name+'»',affIds,befMap);
  if(!opts.noSnap&&!opts.silent&&HOOKS.onAudit&&r.b>0&&JSON.stringify(prevVal)!==JSON.stringify(r.v[name])){
@@ -224,13 +264,14 @@ function setv(r,name,val,opts){
  inval(r.b);
  if(!opts.silent&&HOOKS.onChange&&r.b>0)HOOKS.onChange(r,name,r.v[name],prevVal);
 }
-function rev(t,p,id,add){if(!t||t.b<=0)return;const rp=props(t.b).find(x=>x.type=='relation'&&x.name==p.rev&&x.target==p.__b);if(!rp)return;let a=t.v[rp.name]||[];
- a=add?(a.includes(id)?a:(rp.limit==1?[id]:[...a,id])):a.filter(x=>x!=id);t.v[rp.name]=a;t.e=Date.now();DB.dirty[t.id]=1}
+function rev(t,p,id,add){if(!t||t.b<=0)return;const rp=props(t.b).find(x=>x.type=='relation'&&x.name==p.rev&&x.target==p.__b);if(!rp)return;touchTx(t.id);let a=t.v[rp.name]||[];
+ a=add?(a.includes(id)?a:(rp.limit==1?[id]:[...a,id])):a.filter(x=>x!=id);t.v[rp.name]=a;t.e=Date.now();DB.dirty[t.id]=1;touchRev(t.id)}
 function create(n,vals,opts){
  opts=opts||{};
  const id=uid();
  const befMap=!opts.noSnap?{[id]:{rec:null,del:null}}:null;
- const r={id,b:n,v:{},c:Date.now(),e:Date.now()};DB.rec[r.id]=r;DB.dirty[r.id]=1;
+ touchTx(id);
+ const r={id,b:n,v:{},c:Date.now(),e:Date.now()};DB.rec[r.id]=r;DB.dirty[r.id]=1;touchRev(id);_syncListRef();delete _listCache[String(n)];
  props(n).filter(p=>p.type=='unique_id').forEach(p=>{if(!vals||!vals[p.name]){const pref=(p.prefix||('B'+n)).toUpperCase();let mx=0;Object.values(DB.rec).forEach(x=>{if(x&&x.b==n&&x.v&&x.v[p.name]){const m=/(\d+)$/.exec(String(x.v[p.name]));if(m&&+m[1]>mx)mx=+m[1]}});r.v[p.name]=pref+'-'+String(mx+1).padStart(3,'0');}});
  for(const[k,v]of Object.entries(vals||{}))setv(r,k,v,{noSnap:true,silent:true});
  if(befMap)pushDiff('Создание «'+_recTitle(r)+'»',[r.id],befMap);
@@ -243,8 +284,9 @@ function trash(id,opts){
  opts=opts||{};
  const r=DB.rec[id];if(!r||r.b<=0)return;if(base(r.b)&&base(r.b).locked)return;
  const bef=_stripHist(r);
+ touchTx(id);
  const befMap=!opts.noSnap?{[id]:{rec:bef,del:null}}:null;
- r.v._trashed=Date.now();r.e=Date.now();DB.dirty[id]=1;
+ r.v._trashed=Date.now();r.e=Date.now();DB.dirty[id]=1;touchRev(id);
  if(befMap)pushDiff('В корзину «'+_recTitle(r)+'»',[id],befMap);
  if(HOOKS.onAudit)HOOKS.onAudit({type:'trash',b:r.b,recId:id,recTitle:_recTitle(r),snapBefore:bef});
  inval(r.b);
@@ -252,8 +294,9 @@ function trash(id,opts){
 function restore(id){
  const r=DB.rec[id];if(!r||r.b<=0)return;
  const bef=_stripHist(r);
+ touchTx(id);
  const befMap={[id]:{rec:bef,del:null}};
- delete r.v._trashed;r.e=Date.now();DB.dirty[id]=1;
+ delete r.v._trashed;r.e=Date.now();DB.dirty[id]=1;touchRev(id);
  pushDiff('Восстановление «'+_recTitle(r)+'»',[id],befMap);
  if(HOOKS.onAudit)HOOKS.onAudit({type:'restore',b:r.b,recId:id,recTitle:_recTitle(r)});
  inval(r.b);
@@ -264,28 +307,47 @@ function del(id,opts){
  const bef=_stripHist(r),bnum=r.b,rt=_recTitle(r);
  const affIds=[id],befMap={[id]:{rec:bef,del:null}};
  if(r.b>0)props(r.b).filter(p=>p.type=='relation').forEach(p=>{(r.v[p.name]||[]).forEach(tid=>{if(DB.rec[tid]){affIds.push(tid);befMap[tid]={rec:_stripHist(DB.rec[tid]),del:null};}});setv(r,p.name,[],{noSnap:true,silent:true});});
- delete DB.rec[id];DB.del[id]=Date.now();DB.dirty[id]=1;
+ touchTx(id);
+ delete DB.rec[id];DB.del[id]=Date.now();DB.dirty[id]=1;touchRev(id);
  if(!opts.noSnap)pushDiff('Удаление навсегда «'+rt+'»',affIds,befMap);
  if(HOOKS.onAudit&&bnum>0)HOOKS.onAudit({type:'delete',b:bnum,recId:id,recTitle:rt,snapBefore:bef});
  inval();
 }
-function setMeta(id,b,baseName,t,vObj,opts){opts=opts||{};const befMap=!opts.noSnap?{[id]:{rec:DB.rec[id]?_stripHist(DB.rec[id]):null,del:DB.del[id]||null}}:null;const ts=Date.now();DB.rec[id]={id,b,v:vObj,c:(DB.rec[id]&&DB.rec[id].c)||ts,e:ts,_metaBase:baseName,_metaTitle:t};delete DB.del[id];DB.dirty[id]=1;if(befMap)pushDiff('Настройка «'+t+'»',[id],befMap);return DB.rec[id]}
-function delMeta(id){if(DB.rec[id])delete DB.rec[id];DB.del[id]=Date.now();DB.dirty[id]=1}
+function setMeta(id,b,baseName,t,vObj,opts){opts=opts||{};touchTx(id);const befMap=!opts.noSnap?{[id]:{rec:DB.rec[id]?_stripHist(DB.rec[id]):null,del:DB.del[id]||null}}:null;const ts=Date.now();DB.rec[id]={id,b,v:vObj,c:(DB.rec[id]&&DB.rec[id].c)||ts,e:ts,_metaBase:baseName,_metaTitle:t};delete DB.del[id];DB.dirty[id]=1;touchRev(id);if(befMap)pushDiff('Настройка «'+t+'»',[id],befMap);return DB.rec[id]}
+function delMeta(id){touchTx(id);if(DB.rec[id])delete DB.rec[id];DB.del[id]=Date.now();DB.dirty[id]=1;touchRev(id)}
 function init(){
  _depGraph={};
+ const relMap={};
  for(const b of Object.values(S())){
   const bn=String(b.num);
+  relMap[bn]={};
   for(const p of b.props){
    p.__b=b.num;
-   if(p.type=='relation'&&p.target){
-    const tn=String(p.target);
-    (_depGraph[tn]=_depGraph[tn]||new Set()).add(bn);
-    (_depGraph[bn]=_depGraph[bn]||new Set()).add(tn);
+   if(p.type=='relation'&&p.target)relMap[bn][p.name]=String(p.target);
+  }
+ }
+ const addEdge=(src,dep)=>{if(!src||!dep||src===dep)return;(_depGraph[src]=_depGraph[src]||new Set()).add(dep);};
+ const propRx=/(current\.)?prop\("([^"]+)"\)/g;
+ for(const b of Object.values(S())){
+  const bn=String(b.num),rels=relMap[bn]||{};
+  for(const p of b.props){
+   if(p.type=='rollup'&&p.roll&&p.roll.rel&&rels[p.roll.rel]){
+    addEdge(rels[p.roll.rel],bn);
+   }else if(p.type=='formula'&&p.src){
+    const tbs=new Set(),curNames=[];
+    let m;propRx.lastIndex=0;
+    while((m=propRx.exec(p.src))){
+     if(m[1])curNames.push(m[2]);
+     else if(rels[m[2]]){addEdge(rels[m[2]],bn);tbs.add(rels[m[2]]);}
+    }
+    curNames.forEach(cn=>{
+     tbs.forEach(tb=>{if(relMap[tb]&&relMap[tb][cn])addEdge(relMap[tb][cn],bn);});
+    });
    }
   }
  }
 }
-const api={DB,S,base,props,pdef,list,listTrashed,get,setv,create,trash,restore,del,setMeta,delMeta,inval,init,uid,page,LF,HIST,HOOKS,snap,pushDiff,undo,redo};
+const api={DB,S,base,props,pdef,list,listTrashed,get,setv,create,trash,restore,del,setMeta,delMeta,inval,init,uid,page,LF,HIST,HOOKS,snap,touchTx,commitSnap,getRev,touchRev,clearRevs,pushDiff,undo,redo};
 if(typeof module!='undefined')module.exports=api;else root.CORE=api;
 })(typeof window!='undefined'?window:globalThis);
 

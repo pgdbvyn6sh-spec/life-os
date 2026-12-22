@@ -9,6 +9,17 @@
  let _history=[];
  let _busy=false;
  let _cfgOpen=false;
+ let _recog=null;
+ let _escBound=false;
+
+ function stopVoice(){
+  if(_recog){try{_recog.stop();}catch(err){}_recog=null;}
+  const mb=$('#ai_mic');if(mb)mb.classList.remove('mic-on');
+ }
+ function closeAIDrawer(){
+  stopVoice();
+  const box=$('#ai-drawer');if(box)box.className='';
+ }
 
  function getKey(){
   if(_memKey)return _memKey;
@@ -152,7 +163,7 @@ ${matched.length?`- Найденные записи по запросу: ${JSON.
    const rec=C.DB.rec[act.id];
    if(!rec){toast('Запись не найдена: '+act.id,'err');return false;}
    const vals=normalizeVals(C,rec.b,act.vals);
-   Object.entries(vals).forEach(([k,v])=>C.setVal(rec.id,k,v));
+   Object.entries(vals).forEach(([k,v])=>C.setv(rec,k,v));
    act._done=true;
    all();save();toast('✅ Обновлено: '+(act.label||rec.id),'ok');
    return true;
@@ -203,6 +214,15 @@ ${matched.length?`- Найденные записи по запросу: ${JSON.
   const{esc}=API;
   const box=$('#ai-drawer');if(!box)return;
   if(!getKey())_cfgOpen=true;
+ if(!_escBound){
+  _escBound=true;
+  document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'){
+    const dr=$('#ai-drawer');
+    if(dr&&dr.classList.contains('on'))closeAIDrawer();
+   }
+  });
+ }
 
   function draw(){
    const key=getKey(),model=getModel();
@@ -261,7 +281,7 @@ ${matched.length?`- Найденные записи по запросу: ${JSON.
 
   box.onclick=e=>{
    const t=e.target;
-   if(t.id==='ai_close'){box.className='';return;}
+   if(t.id==='ai_close'){closeAIDrawer();return;}
    if(t.id==='ai_tog_cfg'){_cfgOpen=!_cfgOpen;draw();return;}
    if(t.id==='ai_clr'){_history=[];draw();return;}
    if(t.id==='ai_save_cfg'){
@@ -286,31 +306,31 @@ ${matched.length?`- Найденные записи по запросу: ${JSON.
     acts.forEach(a=>{if(!a._done)executeAction(a,API);});
     draw();return;
    }
+   const micBtn=t.closest('#ai_mic');
+   if(micBtn){
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){API.toast('Голосовой ввод не поддерживается в этом браузере','err');return;}
+    if(_recog){stopVoice();return;}
+    const r=new SR();r.lang='ru-RU';r.interimResults=false;r.maxAlternatives=1;
+    _recog=r;micBtn.classList.add('mic-on');
+    r.onresult=ev=>{
+     const txt=(ev.results&&ev.results[0]&&ev.results[0][0]&&ev.results[0][0].transcript)||'';
+     const inp=$('#ai_inp');if(inp&&txt){inp.value=(inp.value?inp.value+' ':'')+txt;inp.focus();}
+    };
+    r.onerror=()=>{API.toast('Не удалось распознать речь','err');};
+    r.onend=()=>{stopVoice();};
+    try{r.start();}catch(err){stopVoice();}
+    return;
+   }
   };
-  let _recog=null;
-  box.addEventListener('input',e=>{
+  box.oninput=e=>{
    const ed=e.target.closest('[data-ai-edit]');
    if(!ed)return;
    const parts=ed.dataset.aiEdit.split('|');
    const mi=Number(parts[0]),ai=Number(parts[1]),key=parts.slice(2).join('|');
    const act=_history[mi]&&_history[mi].actions&&_history[mi].actions[ai];
    if(act&&act.vals)act.vals[key]=ed.value;
-  });
-  box.addEventListener('click',e=>{
-   if(e.target.id!=='ai_mic')return;
-   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-   if(!SR){API.toast('Голосовой ввод не поддерживается в этом браузере','err');return;}
-   if(_recog){try{_recog.stop();}catch(err){}_recog=null;e.target.classList.remove('mic-on');return;}
-   const r=new SR();r.lang='ru-RU';r.interimResults=false;r.maxAlternatives=1;
-   _recog=r;e.target.classList.add('mic-on');
-   r.onresult=ev=>{
-    const txt=(ev.results&&ev.results[0]&&ev.results[0][0]&&ev.results[0][0].transcript)||'';
-    const inp=$('#ai_inp');if(inp&&txt){inp.value=(inp.value?inp.value+' ':'')+txt;inp.focus();}
-   };
-   r.onerror=()=>{API.toast('Не удалось распознать речь','err');};
-   r.onend=()=>{_recog=null;const mb=$('#ai_mic');if(mb)mb.classList.remove('mic-on');};
-   try{r.start();}catch(err){_recog=null;e.target.classList.remove('mic-on');}
-  });
+  };
   box.onkeydown=e=>{
    if(e.target.id==='ai_inp'&&e.key==='Enter'&&!e.shiftKey){
     e.preventDefault();sendPrompt(e.target.value,API,draw);
@@ -324,28 +344,36 @@ ${matched.length?`- Найденные записи по запросу: ${JSON.
   const{C,APP_CFG,saveAppMeta,toast}=API;
   if(!window.MEDIA_LIB){toast('Модуль Google Drive недоступен','err');return;}
   try{
+   const clientId=APP_CFG.oauthClientId||APP_CFG.googleOAuthClientId||'';
    if(!MEDIA_LIB.isTokenValid()){
-    if(!APP_CFG.googleOAuthClientId){toast('Сначала укажи Google OAuth Client ID в 🖼 Медиа','err');MEDIA_LIB.openMediaLibraryModal(API);return;}
-    await MEDIA_LIB.connectOAuth(APP_CFG.googleOAuthClientId,true);
+    if(!clientId){toast('Сначала укажи Google OAuth Client ID в 🖼 Медиа','err');MEDIA_LIB.openMediaLibraryModal(API);return;}
+    await MEDIA_LIB.connectOAuth(clientId,true);
    }
    toast('☁️ Сохраняю бэкап на Google Диск…');
    const G=MEDIA_LIB.GoogleDriveOAuthAdapter;
-   APP_CFG.mediaFolders=APP_CFG.mediaFolders||{};
-   if(!APP_CFG.mediaFolders._root)APP_CFG.mediaFolders._root=await G._findOrCreateFolder('Life OS',null);
-   if(!APP_CFG.mediaFolders._backups)APP_CFG.mediaFolders._backups=await G._findOrCreateFolder('Backups',APP_CFG.mediaFolders._root);
-   saveAppMeta();
    const cleanCfg=Object.assign({},APP_CFG);
    delete cleanCfg.geminiKey;
-   const payload=JSON.stringify({version:'6.4.6',exportedAt:new Date().toISOString(),db:C.DB,cfg:cleanCfg},null,2);
-   const blob=new Blob([payload],{type:'application/json'});
+   let expRec=C.DB.rec;
+   const lb=(APP_CFG&&APP_CFG.pinHash&&APP_CFG.lockedBases)||[];
+   if(lb.length&&root.V64PRO&&root.V64PRO.UIDialog){
+    const incLocked=await root.V64PRO.UIDialog.confirm('В базе есть закрытые ПИН-кодом разделы ('+lb.length+'). Включить их в открытый JSON-бэкап на Google Диск?\n\nНажми «Исключить закрытые», чтобы не выгружать закрытые базы.',{title:'🔐 Закрытые базы при бэкапе',okText:'Включить всё',cancelText:'Исключить закрытые'});
+    if(!incLocked){
+     expRec={};
+     Object.entries(C.DB.rec).forEach(([id,r])=>{if(!r||r.b<=0||!lb.includes(r.b)||(API.st&&API.st.pinUnlocked&&API.st.pinUnlocked['b_'+r.b]))expRec[id]=r;});
+    }
+   }
+   const audit=(root.V64MOD&&root.V64MOD.getAuditLog)?root.V64MOD.getAuditLog():[];
+   const mediaRegistry=(MEDIA_LIB.exportRegistryCompact)?await MEDIA_LIB.exportRegistryCompact():[];
+   const payload=JSON.stringify({version:'6.5.1',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit,mediaRegistry,cfg:cleanCfg},null,2);
    const ts=new Date().toISOString().replace(/[:T]/g,'-').slice(0,16);
    const fileName=`life-os-backup-${ts}.json`;
-   await G.uploadMultipart(blob,fileName,'application/json',APP_CFG.mediaFolders._backups);
+   const fileObj=new File([payload],fileName,{type:'application/json'});
+   await G.upload(fileObj,'Backups',APP_CFG,saveAppMeta);
    toast(`✅ Бэкап сохранён на Google Диск: Life OS / Backups / ${fileName}`,'ok');
   }catch(err){
    toast('Ошибка бэкапа на Диск: '+(err.message||err),'err');
   }
  }
 
- root.AI_ASSISTANT={openAIDrawer,getKey,getModel,backupToGoogleDrive};
+ root.AI_ASSISTANT={openAIDrawer,closeAIDrawer,getKey,getModel,backupToGoogleDrive};
 })(window);
