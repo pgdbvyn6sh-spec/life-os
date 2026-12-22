@@ -1,8 +1,8 @@
-// Life OS v6.4 · Hardened Offline-First Service Worker
-// Раздельные стратегии кэширования, защита чужих кэшей домена и безопасное обновление
+// Life OS v6.4.6 · Hardened Offline-First Service Worker
+// Раздельные стратегии кэширования, изоляция кэшей, защита приватных данных
 
 const CACHE_PREFIX = 'life-os-';
-const CACHE_VERSION = 'v6-4-1';
+const CACHE_VERSION = 'v6-4-6';
 const STATIC_CACHE = CACHE_PREFIX + 'static-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 const MAX_RUNTIME_ENTRIES = 60;
@@ -25,8 +25,7 @@ self.addEventListener('install', (event) => {
       )
     )
   );
-  // Не вызываем skipWaiting() принудительно, чтобы не сломать открытые вкладки до сохранения данных;
-  // клиент отправляет { type: 'SKIP_WAITING' } после подтверждённого сохранения в IndexedDB.
+  // Не вызываем skipWaiting() принудительно — клиент шлёт SKIP_WAITING после подтверждения записи в IndexedDB.
 });
 
 self.addEventListener('activate', (event) => {
@@ -67,18 +66,24 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
+  // Никогда не перехватываем и не кэшируем запросы с Authorization (приватный Google Drive API)
+  if (req.headers && req.headers.has('authorization')) return;
+
   const url = new URL(req.url);
-  // Не перехватываем и не кэшируем внешние API (Google Apps Script, Nominatim, OSM, Telegram)
+  // Явно пропускаем любые внешние домены (Google OAuth, Drive API, Apps Script, OSM, Telegram)
   if (url.origin !== self.location.origin) return;
 
-  // 1. Навигационные запросы (HTML): Network-First с безопасным офлайн-fallback на index.html
+  // 1. Навигация (HTML): Network-First с быстрым офлайн-fallback на index.html
   if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(STATIC_CACHE).then((c) => c.put('./index.html', copy));
+            const cc = (res.headers.get('cache-control') || '').toLowerCase();
+            if (!cc.includes('no-store') && !cc.includes('private')) {
+              const copy = res.clone();
+              caches.open(STATIC_CACHE).then((c) => c.put('./index.html', copy));
+            }
           }
           return res;
         })
@@ -95,16 +100,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Статические и медиа-ресурсы (CSS, JS, JSON, изображения): Stale-While-Revalidate
-  // Никогда не возвращаем HTML в ответ на запрос CSS/JS/изображения!
+  // 2. Статические ресурсы оболочки (CSS, JS, JSON, иконки): Stale-While-Revalidate
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
           if (res && res.ok && res.type === 'basic') {
             const ct = (res.headers.get('content-type') || '').toLowerCase();
-            // Защита от кэширования HTML-заглушки вместо JS/CSS/Image
-            if (!ct.includes('text/html')) {
+            const cc = (res.headers.get('cache-control') || '').toLowerCase();
+            if (!ct.includes('text/html') && !cc.includes('no-store') && !cc.includes('private')) {
               const copy = res.clone();
               caches.open(RUNTIME_CACHE).then((c) => {
                 c.put(req, copy).then(() => trimCache(RUNTIME_CACHE, MAX_RUNTIME_ENTRIES));
