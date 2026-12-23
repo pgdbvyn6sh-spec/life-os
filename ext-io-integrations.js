@@ -93,7 +93,7 @@
   const job={id:jobId,status:'running',createdAt:Date.now(),includeFiles:opts.includeFiles!==false,payload:null};
   EXPORT_JOBS[jobId]=job;
   const data={
-   version:'6.7.3',
+   version:'6.8.0',
    exportedAt:new Date().toISOString(),
    pages:window.PAGES||[],
    schema:window.SCHEMA||{},
@@ -137,7 +137,7 @@
   const{C,P_MAP,savePageMeta,applyMeta,save,all}=API;
   const listeners={};
   const api={
-   version:'6.7.3',
+   version:'6.8.0',
    readPage:pid=>P_MAP&&P_MAP[pid]?JSON.parse(JSON.stringify(P_MAP[pid])):null,
    createPage:(titleTxt,parentId)=>{
     const id='api_'+Date.now().toString(36).slice(-5);

@@ -8,6 +8,7 @@
  const SPRINTS_KEY='lifeos_sprints_v1';
 
  function _openBox(html,maxW){
+  if(root.V6PART2&&root.V6PART2.openToolBox){root.V6PART2.openToolBox(html,maxW||820);return;}
   const m=document.getElementById('v6modal'),box=document.getElementById('v6modal_box');
   if(!m||!box)return;
   box.style.maxWidth=(maxW||820)+'px';

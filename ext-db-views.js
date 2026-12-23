@@ -119,6 +119,7 @@
  // === UI MODALS FOR FORMS, PIVOT, BULK MOVE & FORMULA DIAG (v6.7.1) ===
  function _esc(s){return String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
  function _openBox(html,maxW){
+  if(root.V6PART2&&root.V6PART2.openToolBox){root.V6PART2.openToolBox(html,maxW||760);return;}
   const m=document.getElementById('v6modal'),box=document.getElementById('v6modal_box');
   if(!m||!box)return;
   box.style.maxWidth=(maxW||760)+'px';

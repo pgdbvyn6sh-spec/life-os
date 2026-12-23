@@ -367,7 +367,7 @@ ${matched.length?`- Найденные записи по запросу: ${JSON.
    const audit=(root.V64MOD&&root.V64MOD.getAuditLog)?root.V64MOD.getAuditLog():[];
    const mediaRegistry=(MEDIA_LIB.exportRegistryCompact)?await MEDIA_LIB.exportRegistryCompact():[];
    const planPhotos=(API.exportPlanPhotos)?await API.exportPlanPhotos():{};
-   const payload=JSON.stringify({version:'6.7.3',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit,mediaRegistry,planPhotos,cfg:cleanCfg},null,2);
+   const payload=JSON.stringify({version:'6.8.0',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit,mediaRegistry,planPhotos,cfg:cleanCfg},null,2);
    const ts=new Date().toISOString().replace(/[:T]/g,'-').slice(0,16);
    const fileName=`life-os-backup-${ts}.json`;
    const fileObj=new File([payload],fileName,{type:'application/json'});

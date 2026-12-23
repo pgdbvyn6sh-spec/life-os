@@ -1798,7 +1798,8 @@ function openQuickCaptureModal(API,initTab){
  draw();
 }
 
-root.V6PART2={openQuickCaptureModal,openToolBox,closeToolBox,runV6Cleanup,setV6Cleanup,runRecurringLocal,recordVersionSnap,openHistoryModal,openPresentation,renderPresSlide,openFocusMode,openDayWizard,openSpacedRepModal,openMenuToShopModal,openWhatToCookModal,openShoppingModeModal,renderTodayKBJUBar,renderPortionScaler,openBankImportModal,openCashflowForecastModal,openSplitTxModal,openDebtCalcModal,openGymModeModal,openSkincareTimerModal,openCycleForecastModal,openKnowledgeGraphModal,openVoiceInputModal,openArchiveModal,openToolsHub};
+function prepV6Box(box,opts){opts=opts||{};if(!opts.keepCleanup)runV6Cleanup();_clearV6Handlers(box);}
+root.V6PART2={openQuickCaptureModal,openToolBox,closeToolBox,runV6Cleanup,setV6Cleanup,prepV6Box,runRecurringLocal,recordVersionSnap,openHistoryModal,openPresentation,renderPresSlide,openFocusMode,openDayWizard,openSpacedRepModal,openMenuToShopModal,openWhatToCookModal,openShoppingModeModal,renderTodayKBJUBar,renderPortionScaler,openBankImportModal,openCashflowForecastModal,openSplitTxModal,openDebtCalcModal,openGymModeModal,openSkincareTimerModal,openCycleForecastModal,openKnowledgeGraphModal,openVoiceInputModal,openArchiveModal,openToolsHub};
 })(typeof window!='undefined'?window:globalThis);
 
 // =========================================================================
@@ -1813,7 +1814,7 @@ const pad=n=>String(n).padStart(2,'0');
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const nowISO=()=>{const d=new Date();return todayISO()+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 const clone=o=>JSON.parse(JSON.stringify(o));
-function _prepV6Box(box,opts){opts=opts||{};if(!opts.keepCleanup&&root.V6PART2&&root.V6PART2.runV6Cleanup)root.V6PART2.runV6Cleanup();if(!box)return;box.onclick=null;box.oninput=null;box.onchange=null;box.onkeydown=null;}
+const _prepV6Box=(box,opts)=>root.V6PART2&&root.V6PART2.prepV6Box?root.V6PART2.prepV6Box(box,opts):void 0;
 
 // -------------------------------------------------------------------------
 // 1. GOOGLE SHEETS 50,000-CHAR SAFETY GUARD + FIXED PRE-EDIT _hist SNAPSHOT
@@ -2148,7 +2149,7 @@ async function exportEncryptedBackup(API){
  try{
   const mediaRegistry=(root.MEDIA_LIB&&root.MEDIA_LIB.exportRegistryCompact)?await root.MEDIA_LIB.exportRegistryCompact():[];
   const planPhotos=(API.exportPlanPhotos)?await API.exportPlanPhotos():{};
-  const plain=JSON.stringify({version:'6.7.3',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit:AUDIT_LOG,mediaRegistry,planPhotos});
+  const plain=JSON.stringify({version:'6.8.0',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit:AUDIT_LOG,mediaRegistry,planPhotos});
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
   const key=await deriveAesKey(p1,salt);
   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(plain));
@@ -2746,7 +2747,7 @@ const $$=s=>Array.from(document.querySelectorAll(s));
 const pad=n=>String(n).padStart(2,'0');
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const clone=o=>JSON.parse(JSON.stringify(o));
-function _prepV6Box(box,opts){opts=opts||{};if(!opts.keepCleanup&&root.V6PART2&&root.V6PART2.runV6Cleanup)root.V6PART2.runV6Cleanup();if(!box)return;box.onclick=null;box.oninput=null;box.onchange=null;box.onkeydown=null;}
+const _prepV6Box=(box,opts)=>root.V6PART2&&root.V6PART2.prepV6Box?root.V6PART2.prepV6Box(box,opts):void 0;
 
 // -------------------------------------------------------------------------
 // 1. UNIFIED ACCESS CONTROL (5.1)
@@ -3245,7 +3246,7 @@ async function openSystemHealthModal(API){
  const trashedRecs=C.listTrashed().length;
  const dirtyCnt=Object.keys(C.DB.dirty||{}).length;
 
- box.innerHTML=`<div class="bm-head"><h2>🛡 Центр здоровья и диагностики Life OS v6.5</h2><button class="sm sec" data-v6close="1">✕</button></div>
+ box.innerHTML=`<div class="bm-head"><h2>🛡 Центр здоровья и диагностики Life OS v6.8.0</h2><button class="sm sec" data-v6close="1">✕</button></div>
  <div class="bm-body">
   <div class="kpi-grid" style="margin-bottom:12px">
    <div class="kpi-card"><div class="kpi-v">${activeRecs}</div><div class="kpi-l">Активных записей (+${metaRecs} мета)</div></div>
@@ -3254,7 +3255,7 @@ async function openSystemHealthModal(API){
    <div class="kpi-card"><div class="kpi-v">${dirtyCnt+syncInfo.queueLen}</div><div class="kpi-l">В очереди отправки</div></div>
   </div>
   <div class="bsec"><h4>Состояние подсистем</h4>
-   <div class="gr"><span class="gk">Версия приложения / схемы:</span><span><b>v6.7.2</b> · Page Tree + Breadcrumbs + ToC + Page Trash/History + BulkMove UI (AutoGuard + SchemaVer + BackupCheck) · IDB v5 checkpoints · IDB v4 · Единый медиаконтур + Авто-OAuth + Бэкап фото · Schema v64</span></div>
+   <div class="gr"><span class="gk">Версия приложения / схемы:</span><span><b>v6.8.0</b> · Unified Architecture + Page Tree + Breadcrumbs + ToC + Page Trash/History + BulkMove UI (AutoGuard + SchemaVer + BackupCheck) · IDB v5 checkpoints · IDB v4 · Единый медиаконтур + Авто-OAuth + Бэкап фото · Schema v64</span></div>
    <div class="gr"><span class="gk">Локальное хранилище (IndexedDB):</span><span>${esc(quotaTxt)} · ${esc(persistTxt)}</span></div>
    <div class="gr"><span class="gk">Защита ПИН-кода:</span><span>${esc(pinAlgTxt)}</span></div>
    <div class="gr"><span class="gk">Последнее подтверждённое сохранение:</span><span>${saveSt.lastSaved?new Date(saveSt.lastSaved).toLocaleString('ru-RU'):'—'}</span></div>
