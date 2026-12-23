@@ -363,6 +363,9 @@ function init(){
   }
  }
 }
+const _autoLog=[];
+function pushAutoLog(entry){_autoLog.unshift(Object.assign({ts:Date.now()},entry||{}));if(_autoLog.length>200)_autoLog.length=200;}
+function getAutoLog(){return _autoLog.slice();}
 const api={DB,S,base,props,pdef,list,listTrashed,get,setv,create,trash,restore,del,setMeta,delMeta,inval,init,uid,page,LF,HIST,HOOKS,snap,touchTx,commitSnap,getRev,touchRev,clearRevs,pushDiff,undo,redo,getAutoLog};
 if(typeof module!='undefined')module.exports=api;else root.CORE=api;
 })(typeof window!='undefined'?window:globalThis);
@@ -685,7 +688,7 @@ function parseCSV(text){
 let autoDepth=0;
 const _autoRecent=new Map();
 const _autoLog=[];
-function getAutoLog(){return _autoLog.slice();}
+
 function runAutomations(eventType,rec,propName,newVal,H){
  if(autoDepth>2||!rec||rec.b<=0)return;
  const rules=H.getAutoRules().filter(rl=>rl.enabled&&rl.trigger==eventType&&Number(rl.b)==Number(rec.b));
