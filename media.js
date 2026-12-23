@@ -15,10 +15,18 @@
  const MAX_UPLOAD_BYTES=50*1024*1024;
 
  const _auth={
-  accessToken:null,expiresAt:0,email:'',
+  accessToken:null,expiresAt:0,email:'',clientId:'',
   scope:'https://www.googleapis.com/auth/drive.file',
-  tokenClient:null,gisLoaded:false,lastSync:0,status:'disconnected',quota:null
+  tokenClient:null,gisLoaded:false,lastSync:0,status:'disconnected',quota:null,
+  refreshTimer:null,refreshPromise:null
  };
+ function _clearRefreshTimer(){if(_auth.refreshTimer){clearTimeout(_auth.refreshTimer);_auth.refreshTimer=null;}}
+ function _scheduleRefresh(){
+  _clearRefreshTimer();
+  if(!_auth.accessToken||!_auth.expiresAt||!_auth.clientId)return;
+  const delay=Math.max(15000,(_auth.expiresAt-Date.now())-300000);
+  _auth.refreshTimer=setTimeout(()=>{silentRefreshOAuth().catch(()=>{});},delay);
+ }
  const _objUrls=new Map();
  const _activeUploads=new Map();
  const _verifiedFolders=new Set();
@@ -222,17 +230,23 @@
   return !!(_auth.accessToken && Date.now() < (_auth.expiresAt - 60000));
  }
 
- async function connectOAuth(clientId,promptMode){
-  if(!clientId||!clientId.trim())throw Error('Укажи OAuth Client ID из Google Cloud Console');
+ async function _requestToken(clientId,promptMode,timeoutMs){
+  const cid=(clientId||_auth.clientId||'').trim();
+  if(!cid)throw Error('Укажи OAuth Client ID из Google Cloud Console');
+  _auth.clientId=cid;
   await loadGIS();
   return new Promise((ok,no)=>{
+   let settled=false;
+   const timer=setTimeout(()=>{if(!settled){settled=true;no(Error('Таймаут Google OAuth (требуется вход в аккаунт)'));}},timeoutMs||25000);
    try{
-    _auth.tokenClient=window.google.accounts.oauth2.initTokenClient({
-     client_id:clientId.trim(),
+    const tc=window.google.accounts.oauth2.initTokenClient({
+     client_id:cid,
      scope:_auth.scope,
      callback:async(resp)=>{
+      if(settled)return;settled=true;clearTimeout(timer);
       if(resp&&resp.error){
-       _auth.status='error';
+       if(!promptMode)_auth.status='expired';
+       else _auth.status='error';
        no(Error('Google OAuth: '+(resp.error_description||resp.error)));
        return;
       }
@@ -240,6 +254,7 @@
       _auth.expiresAt=Date.now()+((Number(resp.expires_in)||3600)*1000);
       _auth.status='connected';
       _auth.lastSync=Date.now();
+      _scheduleRefresh();
       try{
        const ab=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota',{headers:{Authorization:'Bearer '+_auth.accessToken}});
        if(ab.ok){const j=await ab.json();_auth.email=(j.user&&j.user.emailAddress)||'';_auth.quota=j.storageQuota||null;}
@@ -247,13 +262,35 @@
       ok({email:_auth.email,expiresAt:_auth.expiresAt,quota:_auth.quota});
      }
     });
-    _auth.tokenClient.requestAccessToken({prompt:promptMode||'consent'});
-   }catch(e){no(e);}
+    _auth.tokenClient=tc;
+    const reqOpts=(promptMode===undefined)?{}:(promptMode===null?{prompt:''}:{prompt:promptMode});
+    tc.requestAccessToken(reqOpts);
+   }catch(e){if(!settled){settled=true;clearTimeout(timer);no(e);}}
   });
+ }
+ async function silentRefreshOAuth(clientId){
+  const cid=(clientId||_auth.clientId||'').trim();
+  if(!cid)return null;
+  if(_auth.refreshPromise)return _auth.refreshPromise;
+  _auth.refreshPromise=(async()=>{
+   try{return await _requestToken(cid,null,15000);}
+   finally{_auth.refreshPromise=null;}
+  })();
+  return _auth.refreshPromise;
+ }
+ async function connectOAuth(clientId,promptMode){
+  return _requestToken(clientId,promptMode||'consent',45000);
+ }
+ async function ensureFreshToken(APP_CFG){
+  if(isTokenValid())return true;
+  const cid=(APP_CFG&&APP_CFG.oauthClientId)||_auth.clientId||'';
+  if(!cid)return false;
+  try{await silentRefreshOAuth(cid);return isTokenValid();}catch(e){return false;}
  }
 
  function disconnectOAuth(revoke){
   const tok=_auth.accessToken;
+  _clearRefreshTimer();
   _auth.accessToken=null;_auth.expiresAt=0;_auth.email='';_auth.status='disconnected';
   if(revoke&&tok&&window.google&&window.google.accounts&&window.google.accounts.oauth2){
    try{window.google.accounts.oauth2.revoke(tok,()=>{});}catch(e){}
@@ -266,11 +303,25 @@
   name:'gdrive_oauth',
   async _fetch(url,opts={}){
    if(!isTokenValid()){
-    _auth.status=_auth.accessToken?'expired':'disconnected';
-    throw Error('Токен Google Drive не активен или истёк — нажми «Подключить Google Drive»');
+    if(_auth.clientId){
+     try{await silentRefreshOAuth(_auth.clientId);}catch(e){}
+    }
+    if(!isTokenValid()){
+     _auth.status=_auth.accessToken?'expired':'disconnected';
+     throw Error('Токен Google Drive не активен или истёк — нажми «Подключить Google Drive»');
+    }
    }
    const headers=Object.assign({Authorization:'Bearer '+_auth.accessToken},opts.headers||{});
-   const res=await fetch(url,Object.assign({},opts,{headers}));
+   let res=await fetch(url,Object.assign({},opts,{headers}));
+   if(res.status===401&&_auth.clientId){
+    try{
+     await silentRefreshOAuth(_auth.clientId);
+     if(isTokenValid()){
+      const h2=Object.assign({Authorization:'Bearer '+_auth.accessToken},opts.headers||{});
+      res=await fetch(url,Object.assign({},opts,{headers:h2}));
+     }
+    }catch(e){}
+   }
    if(res.status===401){_auth.status='expired';_auth.accessToken=null;throw Error('Сессия Google Drive истекла — переподключись');}
    return res;
   },
@@ -957,9 +1008,11 @@
   return{updated,deleted};
  }
 
+ async function registerClientId(cid){if(cid&&String(cid).trim())_auth.clientId=String(cid).trim();}
+ function getAuthStatus(){return{status:_auth.status,email:_auth.email,expiresAt:_auth.expiresAt,hasClientId:!!_auth.clientId};}
  root.MEDIA_LIB={
   ALBUMS,GoogleDriveOAuthAdapter,
-  connectOAuth,disconnectOAuth,isTokenValid,
+  connectOAuth,silentRefreshOAuth,ensureFreshToken,registerClientId,getAuthStatus,disconnectOAuth,isTokenValid,
   uploadFiles,resolveMediaUrl,hydrateMediaNodes,
   scanUsages,metaGetAll,metaGet,exportRegistryCompact,importRegistryMerge,
   setMetaSyncHook,applyRemoteMediaMeta,

@@ -4,6 +4,15 @@
   "short_name": "Life OS",
   "description": "Персональная операционная система — 67 баз, 26 страниц, Google Drive Media Library, офлайн IndexedDB и умный планировщик",
   "start_url": "./index.html",
+  "share_target": {
+    "action": "./index.html",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  },
   "scope": "./",
   "display": "standalone",
   "background_color": "#faf8f5",

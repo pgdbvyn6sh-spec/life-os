@@ -2,7 +2,7 @@
 // Раздельные стратегии кэширования, изоляция кэшей, защита приватных данных
 
 const CACHE_PREFIX = 'life-os-';
-const CACHE_VERSION = 'v6-5-1';
+const CACHE_VERSION = 'v6-7-3';
 const STATIC_CACHE = CACHE_PREFIX + 'static-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 const MAX_RUNTIME_ENTRIES = 60;
@@ -15,9 +15,22 @@ const PRECACHE_URLS = [
   './schema.js',
   './core.js',
   './modules.js',
+  './editor.js',
   './media.js',
   './app.js',
-  './ai.js'
+  './ai.js',
+  './ext-pages-editor.js',
+  './ext-db-views.js',
+  './ext-auto-ai-io.js',
+  './ext-structuring.js',
+  './ext-tables-media.js',
+  './ext-db-props.js',
+  './ext-formulas.js',
+  './ext-forms-tasks.js',
+  './ext-dash-search.js',
+  './ext-ai-suite.js',
+  './ext-io-integrations.js',
+  './ext-ui-security.js'
 ];
 
 self.addEventListener('install', (event) => {

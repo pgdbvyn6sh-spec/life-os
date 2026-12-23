@@ -283,7 +283,8 @@ function parseFiles(val){
 }
 
 // A16: Extended Rich Body Renderer (Tables, TOC, Code+Copy, Audio/Video/PDF, Math, Mermaid SVG)
-function renderOfflineMermaid(src,esc){
+function renderMathSafe(tex,display,esc){if(root.LIFEOS_EDITOR&&root.LIFEOS_EDITOR.renderMathML)return root.LIFEOS_EDITOR.renderMathML(tex,display,esc);return display?`<div class="rb-math">${esc(tex)}</div>`:`<span class="rb-math-inl">${esc(tex)}</span>`;}
+function renderOfflineMermaid(src,esc){if(root.LIFEOS_EDITOR&&root.LIFEOS_EDITOR.renderMermaid)return root.LIFEOS_EDITOR.renderMermaid(src,esc);
  const edges=[],nodes=new Map();
  String(src||'').split('\n').forEach(line=>{
   const ln=line.trim();
@@ -318,37 +319,21 @@ function renderOfflineMermaid(src,esc){
 }
 
 function inlineFmtV6(s,H){
- const{esc,C,title}=H;
- const am=/^\[!audio\]\((https?:\/\/[^)]+)\)$/i.exec(s.trim());
- if(am)return`<audio class="rb-media" controls src="${esc(am[1])}"></audio>`;
- const vm=/^\[!video\]\((https?:\/\/[^)]+)\)$/i.exec(s.trim());
- if(vm)return`<video class="rb-media" controls src="${esc(vm[1])}"></video>`;
- const pm=/^\[!pdf\]\((https?:\/\/[^)]+)\)$/i.exec(s.trim());
- if(pm)return`<iframe class="rb-pdf" src="${esc(pm[1])}"></iframe>`;
- let o=esc(s);
- o=o.replace(/!\[([^\]]*)\]\(([^)]+)\)/g,(m,a,u)=>`<img class="rb-img" src="${esc(V4MOD.imgUrl(u)||u)}" alt="${a}">`);
- o=o.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,(m,t,u)=>{
-  if(/\.(mp3|m4a|wav|ogg)(\?|$)/i.test(u))return`<audio class="rb-media" controls src="${u}"></audio>`;
-  if(/\.(mp4|webm|mov)(\?|$)/i.test(u))return`<video class="rb-media" controls src="${u}"></video>`;
-  if(/\.pdf(\?|$)/i.test(u))return`<a href="${u}" target="_blank">📄 ${t}</a><iframe class="rb-pdf" src="${u}"></iframe>`;
-  return`<a href="${u}" target="_blank">${t}</a>`;
- });
- o=o.replace(/\$\$([^$]+)\$\$/g,'<div class="rb-math">$1</div>');
- o=o.replace(/\$([^$\n]+)\$/g,'<span style="font-family:Georgia,serif;font-style:italic;background:var(--brown-bg);padding:0 4px;border-radius:4px">$1</span>');
- o=o.replace(/@\[([^\]]+)\]\(rec:([A-Za-z0-9_-]+)\)/g,(m,t,id)=>{
-  const r=C.DB.rec[id];return r?`<span class="chip rel" data-open="${id}">↗ ${esc(title(r))}</span>`:`<span class="chip">@${t}</span>`;
- });
- o=o.replace(/\[\[rec:([A-Za-z0-9_-]+)\]\]/g,(m,id)=>{
-  const r=C.DB.rec[id];return r?`<span class="chip rel" data-open="${id}">↗ ${esc(title(r))}</span>`:'';
- });
- o=o.replace(/\[\[page:([A-Za-z0-9_.-]+)\]\]/g,(m,pid)=>{
-  const pg=(window.PAGES||[]).find(x=>x.id==pid);return pg?`<span class="chip rel" data-page="${esc(pid)}">${esc(pg.icon||'📄')} ${esc(pg.title)}</span>`:`<span class="chip">📄 ${esc(pid)}</span>`;
- });
- o=o.replace(/`([^`]+)`/g,'<code class="rb-code">$1</code>');
- o=o.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
- o=o.replace(/\*([^*]+)\*/g,'<i>$1</i>');
- o=o.replace(/~~([^~]+)~~/g,'<s>$1</s>');
- return o;
+ const{esc,C,title}=H,raw=String(s||'').replace(/\x01/g,''),tr=raw.trim();
+ const am=/^\[!audio\]\((https?:\/\/[^)]+)\)$/i.exec(tr);if(am)return`<audio class="rb-media" controls src="${esc(am[1])}"></audio>`;
+ const vm=/^\[!video\]\((https?:\/\/[^)]+)\)$/i.exec(tr);if(vm)return`<video class="rb-media" controls src="${esc(vm[1])}"></video>`;
+ const pm=/^\[!pdf\]\((https?:\/\/[^)]+)\)$/i.exec(tr);if(pm)return`<iframe class="rb-pdf" src="${esc(pm[1])}"></iframe>`;
+ const ph=[],stash=h=>{const k=ph.length;ph.push(h);return'\x01PH'+k+'\x01';};
+ let w=raw.replace(/`([^`]+)`/g,(_,c)=>stash(`<code class="rb-code">${esc(c)}</code>`))
+  .replace(/\$\$([^$]+)\$\$/g,(_,tex)=>stash(`<div class="rb-math">${renderMathSafe(tex,true,esc)}</div>`))
+  .replace(/\$([^\s$\n](?:[^$\n]*[^\s$\n])?)\$/g,(full,tex,off,str)=>/\d/.test(str[off+full.length]||'')?full:stash(`<span class="rb-math-inl">${renderMathSafe(tex,false,esc)}</span>`))
+  .replace(/!\[([^\]]*)\]\(([^)]+)\)/g,(_,a,u)=>{const uu=u.trim();if(uu.startsWith('media://'))return stash(`<img class="rb-img" data-media-id="${esc(uu.slice(8))}" data-media-var="full" src="" alt="${esc(a)}">`);const su=V4MOD.imgUrl(uu)||(/^https?:\/\/|^data:image\//i.test(uu)?uu:'');return su?stash(`<img class="rb-img" src="${esc(su)}" alt="${esc(a)}">`):stash(esc(a));})
+  .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,(_,t,u)=>{const eu=esc(u),et=esc(t);if(/\.(mp3|m4a|wav|ogg)(\?|$)/i.test(u))return stash(`<audio class="rb-media" controls src="${eu}"></audio>`);if(/\.(mp4|webm|mov)(\?|$)/i.test(u))return stash(`<video class="rb-media" controls src="${eu}"></video>`);if(/\.pdf(\?|$)/i.test(u))return stash(`<a href="${eu}" target="_blank" rel="noopener noreferrer">📄 ${et}</a><iframe class="rb-pdf" src="${eu}"></iframe>`);return stash(`<a href="${eu}" target="_blank" rel="noopener noreferrer">${et}</a>`);})
+  .replace(/@\[([^\]]+)\]\(rec:([A-Za-z0-9_-]+)\)/g,(_,t,id)=>{const r=C.DB.rec[id];return stash(r?`<span class="chip rel" data-open="${esc(id)}">↗ ${esc(title(r))}</span>`:`<span class="chip">@${esc(t)}</span>`);})
+  .replace(/\[\[rec:([A-Za-z0-9_-]+)\]\]/g,(_,id)=>{const r=C.DB.rec[id];return stash(r?`<span class="chip rel" data-open="${esc(id)}">↗ ${esc(title(r))}</span>`:'');})
+  .replace(/\[\[page:([A-Za-z0-9_.-]+)\]\]/g,(_,pid)=>{const pg=(window.PAGES||[]).find(x=>x.id==pid);return stash(pg?`<span class="chip rel" data-page="${esc(pid)}">${esc(pg.icon||'📄')} ${esc(pg.title)}</span>`:`<span class="chip">📄 ${esc(pid)}</span>`);}).replace(/==([^=]+)==\{cmt:([A-Za-z0-9_-]+)\}/g,(_,txt,cid)=>stash(`<mark class="rb-cmt-mark" data-cmt-jump="${esc(cid)}" title="Комментарий к фрагменту">${esc(txt)}</mark>`));
+ let o=esc(w).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\*([^*]+)\*/g,'<i>$1</i>').replace(/~~([^~]+)~~/g,'<s>$1</s>');
+ return o.replace(/\x01PH(\d+)\x01/g,(_,i)=>ph[+i]||'');
 }
 
 function renderRichBodyV6(text,H){
@@ -371,14 +356,14 @@ function renderRichBodyV6(text,H){
    const buf=[];i++;
    while(i<lines.length&&!/^```\s*$/.test(lines[i].trim())){buf.push(lines[i]);i++;}
    const codeTxt=buf.join('\n');
-   if(lang=='mermaid')out+=`<div class="rb-mermaid">${renderOfflineMermaid(codeTxt,esc)}</div>`;
+   if(lang=='mermaid')out+=`<div class="rb-mermaid-wrap"><div class="rb-codehdr rb-mmd-hdr"><span>📐 mermaid</span><button type="button" class="mini-btn" data-copy-code="1">📋 Копировать код</button></div><pre hidden>${esc(codeTxt)}</pre><div class="rb-mermaid">${renderOfflineMermaid(codeTxt,esc)}</div></div>`;
    else out+=`<div class="rb-codebox"><div class="rb-codehdr"><span>${esc(lang||'code')}</span><button type="button" class="mini-btn" data-copy-code="1">📋 Копировать</button></div><pre>${esc(codeTxt)}</pre></div>`;
    continue;
   }
-  if(raw.trim()==='$$'){
+  if(/^:::cols\b/i.test(raw.trim())){const cols=[[]];let ci=0;i++;while(i<lines.length&&!/^:::$/.test(lines[i].trim())){if(/^---col---$/.test(lines[i].trim())){cols.push([]);ci++;i++;continue;}cols[ci].push(lines[i]);i++;}out+=`<div class="${cols.length>=3?'row3':'row2'} rb-cols">${cols.map(c=>`<div class="callout">${renderRichBodyV6(c.join('\n'),H)}</div>`).join('')}</div>`;continue;}if(raw.trim()==='$$'){
    const buf=[];i++;
    while(i<lines.length&&lines[i].trim()!=='$$'){buf.push(lines[i]);i++;}
-   out+=`<div class="rb-math">${esc(buf.join(' '))}</div>`;
+   out+=`<div class="rb-math">${renderMathSafe(buf.join(' '),true,esc)}</div>`;
    continue;
   }
   if(/^\[TOC\]$/i.test(raw.trim())){
@@ -2162,7 +2147,8 @@ async function exportEncryptedBackup(API){
  }
  try{
   const mediaRegistry=(root.MEDIA_LIB&&root.MEDIA_LIB.exportRegistryCompact)?await root.MEDIA_LIB.exportRegistryCompact():[];
-  const plain=JSON.stringify({version:'6.5.1',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit:AUDIT_LOG,mediaRegistry});
+  const planPhotos=(API.exportPlanPhotos)?await API.exportPlanPhotos():{};
+  const plain=JSON.stringify({version:'6.7.3',exportedAt:new Date().toISOString(),rec:expRec,del:C.DB.del,audit:AUDIT_LOG,mediaRegistry,planPhotos});
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
   const key=await deriveAesKey(p1,salt);
   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(plain));
@@ -2190,11 +2176,11 @@ function openImportPreviewModal(fileName,rawObj,API){
  const{esc,C,applyMeta,all,toast,save}=API;
  const impRec=rawObj.rec||{},impDel=rawObj.del||{};
  const entries=Object.entries(impRec);
- let userCnt=0,metaCnt=0,newCnt=0,updCnt=0,brokenInFile=0;
+ let userCnt=0,metaCnt=0,newCnt=0,updCnt=0,brokenInFile=0,chunkCnt=0;const verStr=String(rawObj.version||'не указана'),schVer=rawObj.schemaVersion||64;
  const basesSet=new Set();
  entries.forEach(([id,rec])=>{
   if(!rec||typeof rec!='object'||!rec.v){brokenInFile++;return;}
-  if(Number(rec.b)<0){metaCnt++;}
+  if(Number(rec.b)===-9||String(id).startsWith('__chunk_')){chunkCnt++;return;}if(Number(rec.b)<0){metaCnt++;}
   else{userCnt++;basesSet.add(rec.b);}
   const cur=C.DB.rec[id];
   if(!cur)newCnt++;
@@ -2208,7 +2194,7 @@ function openImportPreviewModal(fileName,rawObj,API){
   <div class="bsec"><h4>Файл: ${esc(fileName)}</h4>
    <div class="${brokenInFile?'sub-err':'sub-ok'}">${brokenInFile?('⚠️ Найдено повреждённых объектов: '+brokenInFile):'✅ Структура файла целостная и корректная'}</div>
    <div style="font-size:13px;line-height:1.8;margin-top:8px">
-    Записей в файле: <b>${userCnt}</b> (из ${basesSet.size} баз) · Настроек/оформления/схемы: <b>${metaCnt}</b><br>
+    Версия файла: <b>${esc(verStr)}</b> · Схема: <b>v${esc(schVer)}</b>${chunkCnt?` · Чанков: <b>${chunkCnt}</b>`:''}<br>Записей в файле: <b>${userCnt}</b> (из ${basesSet.size} баз) · Настроек/оформления/схемы: <b>${metaCnt}</b><br>
     Новых записей: <b>+${newCnt}</b> · Обновлений: <b>${updCnt}</b> · Удалений: <b>${Object.keys(impDel).length}</b>${Array.isArray(rawObj.audit)?`<br>Записей журнала действий: <b>${rawObj.audit.length}</b>`:''}${Array.isArray(rawObj.mediaRegistry)&&rawObj.mediaRegistry.length?`<br>Записей реестра медиатеки: <b>${rawObj.mediaRegistry.length}</b>`:''}
    </div>
   </div>
@@ -2264,6 +2250,7 @@ function openImportPreviewModal(fileName,rawObj,API){
   if(Array.isArray(rawObj.mediaRegistry)&&rawObj.mediaRegistry.length&&root.MEDIA_LIB&&root.MEDIA_LIB.importRegistryMerge){
    try{mCnt=await root.MEDIA_LIB.importRegistryMerge(rawObj.mediaRegistry);}catch(e){}
   }
+  if(rawObj.planPhotos&&API.importPlanPhotos){try{await API.importPlanPhotos(rawObj.planPhotos);}catch(e){}}
   if(API.reconcileMediaMeta){try{await API.reconcileMediaMeta();}catch(e){}}
   m.className='modal';applyMeta();all();save();
   toast('✅ Импортировано записей: '+userCnt+' · настроек: '+metaCnt+(mCnt?' · медиареестр: '+mCnt:''),'ok');
@@ -2720,6 +2707,22 @@ if(window.matchMedia){
  try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(root._v64ReapplyTheme)root._v64ReapplyTheme();});}catch(e){}
 }
 
+
+function buildRelationDigest(C,recId,titleFn){
+ const r=C.DB.rec[recId];if(!r||r.b<=0)return'';
+ const out=[];
+ propsLoop:
+ for(const p of C.props(r.b)){
+  if(p.type!=='relation')continue;
+  const ids=Array.isArray(r.v[p.name])?r.v[p.name]:[];
+  if(!ids.length)continue;
+  const names=ids.map(id=>C.DB.rec[id]?titleFn(C.DB.rec[id]):id).slice(0,6);
+  out.push(p.name+': '+names.join(', '));
+  if(out.length>=8)break propsLoop;
+ }
+ return out.join(' | ');
+}
+
 root.V64MOD={
  sanitizeRecordV,recordPreEditSnap,
  setAuditPersister,loadAuditLog,getAuditLog,pushAudit,openAuditLogModal,
@@ -2942,7 +2945,16 @@ function pushNotif(n){
  return true;
 }
 
+function isQuietHours(APP_CFG){
+ const qh=APP_CFG&&APP_CFG.quietHours;if(!qh||!qh.start||!qh.end)return false;
+ const n=new Date(),cur=n.getHours()*60+n.getMinutes();
+ const[sh,sm]=String(qh.start).split(':').map(Number),[eh,em]=String(qh.end).split(':').map(Number);
+ if([sh,sm,eh,em].some(Number.isNaN))return false;
+ const s=sh*60+sm,e=eh*60+em;
+ return s<=e?(cur>=s&&cur<=e):(cur>=s||cur<=e);
+}
 function scanAndGenerateNotifs(C,APP_CFG,st,titleFn){
+ if(isQuietHours(APP_CFG))return;
  const t=todayISO();
  const disabled=new Set((APP_CFG.notifMutedCats)||[]);
  const dDiff=(iso)=>{
@@ -3242,7 +3254,7 @@ async function openSystemHealthModal(API){
    <div class="kpi-card"><div class="kpi-v">${dirtyCnt+syncInfo.queueLen}</div><div class="kpi-l">В очереди отправки</div></div>
   </div>
   <div class="bsec"><h4>Состояние подсистем</h4>
-   <div class="gr"><span class="gk">Версия приложения / схемы:</span><span><b>v6.5.1</b> · IDB v4 · Чанкинг _body · Синк медиареестра · Schema v64 · 67 баз · 26 страниц</span></div>
+   <div class="gr"><span class="gk">Версия приложения / схемы:</span><span><b>v6.7.2</b> · Page Tree + Breadcrumbs + ToC + Page Trash/History + BulkMove UI (AutoGuard + SchemaVer + BackupCheck) · IDB v5 checkpoints · IDB v4 · Единый медиаконтур + Авто-OAuth + Бэкап фото · Schema v64</span></div>
    <div class="gr"><span class="gk">Локальное хранилище (IndexedDB):</span><span>${esc(quotaTxt)} · ${esc(persistTxt)}</span></div>
    <div class="gr"><span class="gk">Защита ПИН-кода:</span><span>${esc(pinAlgTxt)}</span></div>
    <div class="gr"><span class="gk">Последнее подтверждённое сохранение:</span><span>${saveSt.lastSaved?new Date(saveSt.lastSaved).toLocaleString('ru-RU'):'—'}</span></div>
@@ -3323,6 +3335,10 @@ function renderEmojiStudioHTML(targetInputId){
 // -------------------------------------------------------------------------
 const CURRENT_SCHEMA_VERSION=64;
 async function runSafeMigrations(idbGet,idbSet,C){
+ try{
+  const prevVer=await idbGet('schema_version'),histRaw=await idbGet('schema_history'),hist=histRaw?JSON.parse(histRaw):[];
+  if(String(prevVer||'')!==String(CURRENT_SCHEMA_VERSION)){hist.push({ts:Date.now(),from:prevVer||'init',to:CURRENT_SCHEMA_VERSION,bases:Object.keys((C&&C.S&&C.S())||{}).length});if(hist.length>30)hist.length=30;await idbSet('schema_version',String(CURRENT_SCHEMA_VERSION));await idbSet('schema_history',JSON.stringify(hist));}
+ }catch(e){}
  try{
   const stored=Number(await idbGet('schema_ver'))||0;
   if(stored>=CURRENT_SCHEMA_VERSION)return{migrated:false,version:stored};
