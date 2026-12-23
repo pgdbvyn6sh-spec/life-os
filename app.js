@@ -2631,7 +2631,21 @@ document.addEventListener('click',e=>{
  if(x=t.closest('[data-cv-del]')){window.CHILD_VIEWS[String(dbEd.num)].splice(+x.dataset.cvDel,1);saveCVMeta(dbEd.num);renderBaseBuilder();panel();return}
 
  // Page Editor
- if(t.id=='pe_close'||t.id=='pe_save_all'){if(pgEd.id&&P_MAP[pgEd.id]){savePageMeta(pgEd.id);applyMeta()}$('#pmodal').className='modal';if($('#amodel').classList.contains('on'))renderAppBuilder();all();return}
+ if(t.id=='pe_close'||t.id=='pe_save_all'){
+  try{
+   if(pgEd.id&&P_MAP[pgEd.id]){
+    const p=P_MAP[pgEd.id];
+    const covEl=$('#pe_cover');if(covEl)p.cover=covEl.value.trim();
+    const covH=$('#pe_covh');if(covH)p.coverH=+covH.value||p.coverH||168;
+    const covY=$('#pe_covy');if(covY)p.coverY=+covY.value||p.coverY||50;
+    savePageMeta(pgEd.id);applyMeta();
+   }
+  }catch(err){console.error('pe_close error:',err);}
+  const pm=$('#pmodal');if(pm)pm.className='modal';
+  pgEd={id:null,tab:'head'};
+  try{if($('#amodel')&&$('#amodel').classList.contains('on'))renderAppBuilder();all();}catch(err){console.error('pe_close render:',err);}
+  return;
+ }
  if(x=t.closest('[data-pe-tab]')){pgEd.tab=x.dataset.peTab;renderPageBuilder();return}
  if(x=t.closest('[data-pe-cov]')){$('#pe_cover').value=x.dataset.peCov;return}
  if(t.id=='pe_save_head'){
