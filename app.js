@@ -65,7 +65,7 @@ const DEFAULT_SYNC_BLOCKS={
 
 let CONT=clone(BASE_CONT);
 let P_MAP=Object.fromEntries(PAGES.map(p=>[p.id,p]));
-let APP_CFG={icon:'🥥',title:'Life OS v6.4',subtitle:'',font:'Georgia,"Times New Roman",serif',fs:'14px',theme:clone(THEMES.oatmilk),darkMode:false,savedLightTheme:clone(THEMES.oatmilk),bgImage:'',bgOpacity:0.80,bgBlur:0,glassCards:true,pinHash:'',lockedPages:[],lockedBases:[],kbju:{kcal:1250,p:90,f:45,c:120},prayerCity:'Москва',prayerGeo:null,simpleMode:false,browserNotif:false,bankRules:[],ui:clone(V64.DEFAULT_UI_STYLE),darkTheme:clone(THEMES.dark),deviceUI:{},stylePresets:[],favorites:[],pageOrder:[],hiddenPages:[],contours:clone(BASE_CONT)};
+let APP_CFG={icon:'🥥',title:'Life OS',subtitle:'',font:'Georgia,"Times New Roman",serif',fs:'14px',theme:clone(THEMES.oatmilk),darkMode:false,savedLightTheme:clone(THEMES.oatmilk),bgImage:'',bgOpacity:0.80,bgBlur:0,glassCards:true,pinHash:'',lockedPages:[],lockedBases:[],kbju:{kcal:1250,p:90,f:45,c:120},prayerCity:'Москва',prayerGeo:null,simpleMode:false,browserNotif:false,bankRules:[],ui:clone(V64.DEFAULT_UI_STYLE),darkTheme:clone(THEMES.dark),deviceUI:{},stylePresets:[],favorites:[],pageOrder:[],hiddenPages:[],contours:clone(BASE_CONT)};
 let AUTO_RULES=clone(DEFAULT_AUTO_RULES);
 let SYNC_BLOCKS=clone(DEFAULT_SYNC_BLOCKS);
 let RECUR_RULES=[];
@@ -171,7 +171,7 @@ function saveRecurMeta(){return saveMetaRec('__meta_recur__',-7,'_RECURRING','П
 
 function applyTheme(){
  if(V64&&typeof V64.applyAppearance=='function')V64.applyAppearance(APP_CFG,THEMES);
- document.title=(APP_CFG.icon||'🥥')+' '+(APP_CFG.title||'Life OS v6.4');
+ document.title=(APP_CFG.icon||'🥥')+' '+(APP_CFG.title||'Life OS');
  applyBg();
 }
 window._v64ReapplyTheme=applyTheme;
@@ -199,7 +199,7 @@ function applyBg(pageObj){
 function applyMeta(){
  const newSchema=clone(BASE_SCHEMA),pageMap={},newCV=clone(BASE_CV);
  BASE_PAGES.forEach(p=>pageMap[p.id]=clone(p));
- let cfg={icon:'🥥',title:'Life OS v6.4',subtitle:'',font:'Georgia,"Times New Roman",serif',fs:'14px',theme:clone(THEMES.oatmilk),darkTheme:clone(THEMES.dark),darkMode:false,savedLightTheme:clone(THEMES.oatmilk),bgImage:'',bgOpacity:0.80,bgBlur:0,glassCards:true,pinHash:'',lockedPages:[],kbju:{kcal:1250,p:90,f:45,c:120},prayerCity:'Москва',prayerGeo:null,simpleMode:false,browserNotif:false,bankRules:[],ui:clone(V64.DEFAULT_UI_STYLE),deviceUI:{},stylePresets:[],favorites:[],pageOrder:[],hiddenPages:[],contours:clone(BASE_CONT)};
+ let cfg={icon:'🥥',title:'Life OS',subtitle:'',font:'Georgia,"Times New Roman",serif',fs:'14px',theme:clone(THEMES.oatmilk),darkTheme:clone(THEMES.dark),darkMode:false,savedLightTheme:clone(THEMES.oatmilk),bgImage:'',bgOpacity:0.80,bgBlur:0,glassCards:true,pinHash:'',lockedPages:[],kbju:{kcal:1250,p:90,f:45,c:120},prayerCity:'Москва',prayerGeo:null,simpleMode:false,browserNotif:false,bankRules:[],ui:clone(V64.DEFAULT_UI_STYLE),deviceUI:{},stylePresets:[],favorites:[],pageOrder:[],hiddenPages:[],contours:clone(BASE_CONT)};
  let rules=clone(DEFAULT_AUTO_RULES),syncs=clone(DEFAULT_SYNC_BLOCKS),recurs=[];
 
  Object.values(C.DB.rec).forEach(r=>{
@@ -1555,7 +1555,7 @@ if(_tabCh){
 function save(){
  SaveMgr.setUI('saving');
  clearTimeout(save.t);
- save.t=setTimeout(async()=>{save.t=null;await SaveMgr.flush();syncNow(true,false);},700);
+ save.t=setTimeout(async()=>{save.t=null;await SaveMgr.flush();clearTimeout(save.s);save.s=setTimeout(()=>syncNow(true,false),550);},120);
 }
 function persistLocal(){return SaveMgr.flush();}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='hidden')SaveMgr.flush();});
@@ -2144,7 +2144,7 @@ function renderAppBuilder(){
  let body='';
  if(appEd.tab=='brand'){
   const t={...(APP_CFG.darkMode?THEMES.dark:THEMES.oatmilk),...(APP_CFG.theme||{})};
-  body=`<div class="bsec"><h4>Название и смайлик приложения</h4><div class="grid3"><div class="f"><label>Смайлик</label><input id="ap_icon" value="${esc(APP_CFG.icon||'🥥')}">${emojiBar('ap_icon')}</div><div class="f"><label>Название</label><input id="ap_title" value="${esc(APP_CFG.title||'Life OS v6.4')}"></div><div class="f"><label>Подпись (пусто = авто)</label><input id="ap_sub" value="${esc(APP_CFG.subtitle||'')}"></div></div>
+  body=`<div class="bsec"><h4>Название и смайлик приложения</h4><div class="grid3"><div class="f"><label>Смайлик</label><input id="ap_icon" value="${esc(APP_CFG.icon||'🥥')}">${emojiBar('ap_icon')}</div><div class="f"><label>Название</label><input id="ap_title" value="${esc(APP_CFG.title||'Life OS')}"></div><div class="f"><label>Подпись (пусто = авто)</label><input id="ap_sub" value="${esc(APP_CFG.subtitle||'')}"></div></div>
   <div class="grid2"><div class="f"><label>Шрифт</label><select id="ap_font"><option value='Georgia,"Times New Roman",serif' ${(APP_CFG.font||'').includes('Georgia')?'selected':''}>Serif (Georgia)</option><option value='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif' ${(APP_CFG.font||'').includes('sans-serif')?'selected':''}>Sans-serif</option><option value='ui-monospace,SFMono-Regular,Menlo,monospace' ${(APP_CFG.font||'').includes('monospace')?'selected':''}>Mono</option></select></div><div class="f"><label>Размер текста</label><select id="ap_fs"><option value="13px" ${APP_CFG.fs=='13px'?'selected':''}>13px</option><option value="14px" ${!APP_CFG.fs||APP_CFG.fs=='14px'?'selected':''}>14px</option><option value="15px" ${APP_CFG.fs=='15px'?'selected':''}>15px</option></select></div></div></div>
   <div class="bsec"><h4>Готовые темы (включая тёмную)</h4><div class="theme-grid">${Object.entries(THEMES).map(([tk,tv])=>`<div class="theme-card" data-ap-theme="${tk}"><span class="theme-sw" style="background:linear-gradient(135deg,${tv.bg} 50%,${tv.brown} 50%)"></span><span><b>${tv.label}</b></span></div>`).join('')}</div>
   <h4>Свои цвета</h4><div class="grid3"><div class="color-row"><input type="color" id="ap_c_bg" value="${t.bg}"><span>Фон</span></div><div class="color-row"><input type="color" id="ap_c_side" value="${t.side}"><span>Меню</span></div><div class="color-row"><input type="color" id="ap_c_card" value="${t.card}"><span>Карточки</span></div><div class="color-row"><input type="color" id="ap_c_brownBg" value="${t.brownBg}"><span>Callout</span></div><div class="color-row"><input type="color" id="ap_c_brown" value="${t.brown}"><span>Акцент</span></div><div class="color-row"><input type="color" id="ap_c_ink" value="${t.ink}"><span>Текст</span></div></div></div>
@@ -2706,7 +2706,7 @@ document.addEventListener('click',e=>{
  if(x=t.closest('[data-ap-tab]')){appEd.tab=x.dataset.apTab;renderAppBuilder();return}
  if(x=t.closest('[data-ap-theme]')){const tk=x.dataset.apTheme,tv=THEMES[tk];if(tv){APP_CFG.theme=clone(tv);APP_CFG.darkMode=(tk=='dark');if(!APP_CFG.darkMode)APP_CFG.savedLightTheme=clone(tv);applyTheme();renderAppBuilder()}return}
  if(t.id=='ap_save_brand'){
-  APP_CFG.icon=$('#ap_icon').value.trim()||'🥥';APP_CFG.title=$('#ap_title').value.trim()||'Life OS v6.4';APP_CFG.subtitle=$('#ap_sub').value.trim();APP_CFG.font=$('#ap_font').value;APP_CFG.fs=$('#ap_fs').value;
+  APP_CFG.icon=$('#ap_icon').value.trim()||'🥥';APP_CFG.title=$('#ap_title').value.trim()||'Life OS';APP_CFG.subtitle=$('#ap_sub').value.trim();APP_CFG.font=$('#ap_font').value;APP_CFG.fs=$('#ap_fs').value;
   APP_CFG.theme={...APP_CFG.theme,bg:$('#ap_c_bg').value,side:$('#ap_c_side').value,card:$('#ap_c_card').value,brownBg:$('#ap_c_brownBg').value,brown:$('#ap_c_brown').value,brownD:$('#ap_c_brown').value,ink:$('#ap_c_ink').value};
   APP_CFG.bgImage=$('#ap_bgimg').value.trim();
   APP_CFG.bgOpacity=(+$('#ap_bgop').value||80)/100;

@@ -412,3 +412,9 @@ button:active:not(:disabled) {
 .lo-bar-primary, .lo-bar-secondary { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .lo-bar-primary { flex: 1 1 320px; }
 .lo-bar-primary #q { flex: 1 1 180px; min-width: 140px; }
+
+/* Обзор: компактные графики, спокойная типографика */
+.rv-ch>div{height:44px!important;min-height:0!important}
+.rv-ch>div>button{height:100%!important;min-height:0!important;background:transparent!important;border:0!important;border-bottom:2px solid var(--line,#ddd8cc)!important;border-radius:0!important}
+.rv-ch>b{font-weight:500}
+.rv-ch>div>button:focus-visible{outline:2px solid currentColor}

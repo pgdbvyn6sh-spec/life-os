@@ -318,8 +318,8 @@
     if(t.id==='nf_add_r'){rootGrp.rules.push({prop:props[0]?props[0].name:'',op:'contains',val:''});render();return;}
     if(t.id==='nf_add_g'){rootGrp.rules.push({op:'or',rules:[{prop:props[0]?props[0].name:'',op:'contains',val:''}]});render();return;}
     if(t.id==='nf_save_pre'){const nm='Фильтр '+(presets.length+1);saveFilterPreset('base_'+baseNum,nm,rootGrp);if(toast)toast('💾 Пресет сохранён: '+nm,'ok');return;}
-    if(t.id==='nf_apply'){if(typeof onApply==='function')onApply(rootGrp);(function(_el){if(_el)_el.className='modal';return;}})(document.getElementById('v6modal'));})(document.getElementById('v6modal'));
-    if(t.id==='nf_clear'){if(typeof onApply==='function')onApply(null);(function(_el){if(_el)_el.className='modal';return;}})(document.getElementById('v6modal'));})(document.getElementById('v6modal'));
+    if(t.id==='nf_apply'){if(typeof onApply==='function')onApply(rootGrp);(function(_el){if(_el)_el.className='modal';})(document.getElementById('v6modal'));return;}
+    if(t.id==='nf_clear'){if(typeof onApply==='function')onApply(null);(function(_el){if(_el)_el.className='modal';})(document.getElementById('v6modal'));return;}
     const ga=t.closest('[data-nfg-add]');if(ga){rootGrp.rules[+ga.dataset.nfgAdd].rules.push({prop:props[0]?props[0].name:'',op:'contains',val:''});render();return;}
     const dl=t.closest('[data-nf-del]');if(dl){rootGrp.rules.splice(+dl.dataset.nfDel,1);render();return;}
     const sdl=t.closest('[data-nfs-del]');if(sdl){const[i,si]=sdl.dataset.nfsDel.split('|').map(Number);rootGrp.rules[i].rules.splice(si,1);render();return;}
