@@ -50,9 +50,10 @@
       "url": "./index.html#4.1"
     }
   ],
-  "version": "7.2.0-full",
+  "version": "7.2.1-full",
   "layoutEngine": "modules.js v7.2.0-layout",
   "timezone": "Europe/Moscow",
   "baseSource": "_stage_v710",
-  "rebuilt": true
+  "rebuilt": true,
+  "compatShim": "v6-compat.js"
 }

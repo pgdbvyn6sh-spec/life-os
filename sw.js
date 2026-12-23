@@ -2,7 +2,7 @@
 // Раздельные стратегии кэширования, изоляция кэшей, защита приватных данных
 
 const CACHE_PREFIX = 'life-os-';
-const CACHE_VERSION = 'v7-1-0';
+const CACHE_VERSION = 'v7-2-1';
 const STATIC_CACHE = CACHE_PREFIX + 'static-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 const MAX_RUNTIME_ENTRIES = 60;
@@ -18,6 +18,7 @@ const PRECACHE_URLS = [
   './modules.js',
   './editor.js',
   './media.js',
+  './v6-compat.js',
   './app.js',
   './ai.js',
   './ext-pages-editor.js',
