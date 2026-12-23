@@ -206,7 +206,8 @@
       const mailBody=encodeURIComponent(visQ.map(q=>(q.label||q.prop)+': '+String(answers[q.prop]??'')).join('\n'));
       window.open('mailto:'+encodeURIComponent(form.emailCopy)+'?subject='+encodeURIComponent(form.title)+'&body='+mailBody,'_blank');
      }
-     (function(_el){if(_el)_el.innerHTML=`<div class="bm-head"><h2>${_esc(form.icon||'✅')} Отправлено</h2><button class="sm sec" data-v6close="1">✕</button></div><div class="bm-body"><div class="callout brown" style="padding:16px">${_esc(form.successMsg||'✅ Ответ сохранён в базу.')}</div></div>`;})(document.getElementById('v6modal_box'));
+     document.getElementById('v6modal_box').innerHTML=`<div class="bm-head"><h2>${_esc(form.icon||'✅')} Отправлено</h2><button class="sm sec" data-v6close="1">✕</button></div>
+      <div class="bm-body"><div class="callout brown" style="padding:16px">${_esc(form.successMsg||'✅ Ответ сохранён в базу.')}</div></div>`;
     }
    };
   };

@@ -311,7 +311,7 @@ LIFEOS_API.startExport({includeFiles: true})</pre>`;
     }else if(t.closest('[data-wk-run]')){
      const w=loadWorkers()[+t.closest('[data-wk-run]').dataset.wkRun];
      const r=runWorker(w,API);
-     (function(_el){if(_el)_el.textContent=r.output;})(document.getElementById('wk_out'));
+     document.getElementById('wk_out').textContent=r.output;
     }
    };
   };

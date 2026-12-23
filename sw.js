@@ -2,7 +2,7 @@
 // Раздельные стратегии кэширования, изоляция кэшей, защита приватных данных
 
 const CACHE_PREFIX = 'life-os-';
-const CACHE_VERSION = 'v7-3-2';
+const CACHE_VERSION = 'v6-8-0';
 const STATIC_CACHE = CACHE_PREFIX + 'static-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 const MAX_RUNTIME_ENTRIES = 60;
@@ -12,13 +12,11 @@ const PRECACHE_URLS = [
   './index.html',
   './manifest.json',
   './styles.css',
-  './redesign.css',
   './schema.js',
   './core.js',
   './modules.js',
   './editor.js',
   './media.js',
-  './v6-compat.js',
   './app.js',
   './ai.js',
   './ext-pages-editor.js',
@@ -42,9 +40,9 @@ self.addEventListener('install', (event) => {
         PRECACHE_URLS.map((url) =>
           fetch(url, { cache: 'no-cache' }).then((res) => {
             if (!res || !res.ok) {
-              return null;
+              throw new Error('Precache failed for ' + url + ': ' + (res ? res.status : 'no response'));
             }
-            return res ? cache.put(url, res) : Promise.resolve();
+            return cache.put(url, res);
           })
         )
       )
