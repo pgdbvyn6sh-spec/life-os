@@ -1,6 +1,6 @@
 (function(){
 const C=CORE,LF=C.LF,M=V4MOD,V6=V6PART1,V6T=V6PART2,V64=V64MOD,PRO=V64PRO,$=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
-const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
+const clone=x=>{if(x===undefined||x===null)return x;try{return JSON.parse(JSON.stringify(x));}catch(e){return Array.isArray(x)?x.slice():(typeof x==='object'?Object.assign({},x):x);}};
 
 const BASE_CONT=[["01 · Действия",[1,2,3,5,6]],["02 · План",[7,8,9,10,55]],["03 · Финансы",[11,12,13,14,56,57]],["04 · Работа",[15,16,17,58,59]],["05 · Сквозная инфраструктура",[18,22]],["06 · Дом, быт и ремонт",[23,24,60]],["07 · Автомобиль",[25,26,61]],["08 · Личная жизнь и поездки",[19,20,21,62]],["09 · Питание",[27,28,29,49,50]],["10 · Фитнес и активность",[30,31,32,34,52,53,54]],["11 · Красота и уход",[33,51,63]],["12 · Здоровье и медицина",[35,64,65,66]],["13 · Развитие и знания",[36,37,38,39,40,67]],["14 · Видение и личная система",[41,42,43,44,45,46]],["15 · Духовное",[4,47,48]]];
 const BASE_SCHEMA=clone(window.SCHEMA);
@@ -170,7 +170,7 @@ function saveSyncMeta(){return saveMetaRec('__meta_sync__',-6,'_SYNCED_BLOCKS','
 function saveRecurMeta(){return saveMetaRec('__meta_recur__',-7,'_RECURRING','Повторяющиеся шаблоны',{rules:clone(RECUR_RULES)})}
 
 function applyTheme(){
- V64.applyAppearance(APP_CFG,THEMES);
+ if(V64&&typeof V64.applyAppearance=='function')V64.applyAppearance(APP_CFG,THEMES);
  document.title=(APP_CFG.icon||'🥥')+' '+(APP_CFG.title||'Life OS v6.4');
  applyBg();
 }

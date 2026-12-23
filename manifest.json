@@ -1,6 +1,6 @@
 {
   "id": "./",
-  "name": "Life OS v7.1.0",
+  "name": "Life OS v7.3.1",
   "short_name": "Life OS",
   "description": "Персональная операционная система — 67 баз, 26 страниц, Google Drive Media Library, офлайн IndexedDB и умный планировщик",
   "start_url": "./index.html",
@@ -51,7 +51,7 @@
       "url": "./index.html#4.1"
     }
   ],
-  "version": "7.2.4-full",
+  "version": "7.3.1-clean",
   "layoutEngine": "modules.js v7.2.0-layout",
   "timezone": "Europe/Moscow",
   "baseSource": "_stage_v710",

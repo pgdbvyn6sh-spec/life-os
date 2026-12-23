@@ -81,6 +81,23 @@
     renderRichBodyV6(txt, H) {
       return `<div class="rb-view"><div class="rb-p">${H.esc(txt || '')}</div></div>`;
     },
+
+    MAP_STATE: {},
+    PRAYER_CITIES: {
+      'Москва': [55.7558, 37.6173, 3],
+      'Краснодар': [45.0355, 38.9753, 3],
+      'Санкт-Петербург': [59.9343, 30.3351, 3],
+      'Казань': [55.7961, 49.1064, 3],
+      'Екатеринбург': [56.8389, 60.6057, 5],
+      'Новосибирск': [55.0084, 82.9357, 7],
+      'Дубай': [25.2048, 55.2708, 4],
+      'Стамбул': [41.0082, 28.9784, 3],
+    },
+    async hashPinSecure(pin) { return hashPin(pin); },
+    async verifyPin(pin, hash) { return { ok: hashPin(pin) === hash, needsUpgrade: false }; },
+    shiftDependentDates() { return 0; },
+    parseCoords() { return null; },
+    async geocodeBase() { return 0; },
     hashPin,
   };
 
@@ -131,6 +148,7 @@
     openCycleForecastModal() {},
     openKnowledgeGraphModal() {},
     openArchiveModal() {},
+    openQuickCaptureModal() {},
     runRecurringLocal() { return 0; },
   };
 
@@ -154,6 +172,7 @@
     openReconcileModal() {},
     exportEncryptedBackup() {},
     openImportPreviewModal() {},
+    openQuickActionSheet() {},
     async decryptIfEncrypted(j) { return j; },
   };
 
@@ -198,8 +217,40 @@
   };
 
   // V64 helper used in app.js
+
+  function applyAppearance(cfg, themes) {
+    if (!cfg) return;
+    const rootEl = document.documentElement.style;
+    const themeMap = themes || {};
+    const t = cfg.theme || (cfg.darkMode ? themeMap.dark : themeMap.oatmilk) || {};
+    if (t.bg) rootEl.setProperty('--bg', t.bg);
+    if (t.side) rootEl.setProperty('--side', t.side);
+    if (t.card) rootEl.setProperty('--card', t.card);
+    if (t.brownBg) rootEl.setProperty('--brown-bg', t.brownBg);
+    if (t.brown) rootEl.setProperty('--brown', t.brown);
+    if (t.brownD) rootEl.setProperty('--brown-d', t.brownD);
+    if (t.ink) rootEl.setProperty('--ink', t.ink);
+    if (t.muted) rootEl.setProperty('--muted', t.muted);
+    if (t.inputBg) rootEl.setProperty('--input-bg', t.inputBg);
+    if (t.hoverBg) rootEl.setProperty('--hover-bg', t.hoverBg);
+    if (t.thBg) rootEl.setProperty('--th-bg', t.thBg);
+    if (t.grpBg) rootEl.setProperty('--grp-bg', t.grpBg);
+    if (t.line) rootEl.setProperty('--line', t.line);
+    if (t.lineD) rootEl.setProperty('--line-d', t.lineD);
+    if (cfg.font) rootEl.setProperty('--font', cfg.font);
+    if (cfg.fs) rootEl.setProperty('--fs', cfg.fs);
+    const ui = cfg.ui || {};
+    if (ui.radius != null) rootEl.setProperty('--rad', Number(ui.radius) + 'px');
+    if (ui.borderW != null) rootEl.setProperty('--bw', Number(ui.borderW) + 'px');
+    if (ui.fontWeight != null) rootEl.setProperty('--hw', String(ui.fontWeight));
+    if (ui.sideW != null) rootEl.setProperty('--side-w', Number(ui.sideW) + 'px');
+    if (ui.pageMaxW) rootEl.setProperty('--page-maxw', String(ui.pageMaxW));
+    document.body.classList.toggle('dark', !!cfg.darkMode);
+  }
+
   const V64 = global.V64 || {
     DEFAULT_UI_STYLE: DEFAULT_UI_STYLE,
+    applyAppearance: applyAppearance,
     applyAppearance(cfg) {
       if (!cfg || !cfg.theme) return;
       const rootEl = document.documentElement.style;
@@ -234,5 +285,6 @@
   global.V6PART2 = V6PART2;
   global.V64MOD = V64MOD;
   global.V64PRO = V64PRO;
+  if (typeof V64.applyAppearance !== 'function') V64.applyAppearance = applyAppearance;
   global.V64 = V64;
 })(typeof window !== 'undefined' ? window : globalThis);

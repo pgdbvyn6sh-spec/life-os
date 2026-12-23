@@ -253,7 +253,7 @@
      if(txt){C.setv(rec,'_body',(rec.v._body?rec.v._body+'\n\n':'')+txt);if(save)save();if(all)all();if(toast)toast('📥 Вставлено в запись','ok');}
     }else if(t.id==='ais_ag_run'){
      const res=await runWorkspaceAgent(document.getElementById('ais_ag_in').value,API);
-     document.getElementById('ais_ag_out').textContent=res.result;
+     (function(_el){if(_el)_el.textContent=res.result;})(document.getElementById('ais_ag_out'));
     }else if(t.id==='ais_af_run'&&rec){
      const val=await runAiAutofill(rec,document.getElementById('ais_af_p').value,document.getElementById('ais_af_i').value,API);
      if(toast)toast('✨ Заполнено: '+val.slice(0,40),'ok');
@@ -265,8 +265,7 @@
      const rules=loadAutofillRules();rules.splice(+t.closest('[data-af-del]').dataset.afDel,1);saveAutofillRules(rules);render();
     }else if(t.id==='ais_srun'){
      const res=await runEnterpriseSearch(document.getElementById('ais_sq').value,{model:document.getElementById('ais_smod').value},API);
-     document.getElementById('ais_sres').innerHTML=`<div class="callout brown" style="white-space:pre-wrap;margin-bottom:8px">${_esc(res.answer)}</div>`
-      +res.sources.map((s,i)=>`<div class="cv-item" data-ais-open="${s.id}"><span><b>[${i+1}] ${_esc(s.title)}</b></span><span class="cnt">№${s.b}</span></div>`).join('');
+     (function(_el){if(_el)_el.innerHTML=`<div class="callout brown" style="white-space:pre-wrap;margin-bottom:8px">${_esc(res.answer)}</div>`+res.sources.map((s,i)=>`<div class="cv-item" data-ais-open="${s.id}"><span><b>[${i+1}] ${_esc(s.title)}</b></span><span class="cnt">№${s.b}</span></div>`).join('');
     }else if(t.closest('[data-ais-open]')){
      m.className='modal';if(typeof openRec==='function')openRec(t.closest('[data-ais-open]').dataset.aisOpen);
     }else if(t.id==='ais_nt_rec'){
@@ -291,7 +290,7 @@
      const list=loadCustomAgents();list.splice(+t.closest('[data-ca-del]').dataset.caDel,1);saveCustomAgents(list);render();
     }else if(t.closest('[data-ca-run]')){
      const ag=loadCustomAgents()[+t.closest('[data-ca-run]').dataset.caRun];
-     if(ag){const res=await runWorkspaceAgent(ag.instructions,API);document.getElementById('ais_ca_out').textContent=res.result;}
+     if(ag){const res=await runWorkspaceAgent(ag.instructions,API);(function(_el){if(_el)_el.textContent=res.result;};})(document.getElementById('ais_ca_out'));
     }else if(t.id==='ais_fsum'){
      document.getElementById('ais_fout').value=await runAiTextAction('summarize',document.getElementById('ais_fout').value,{});
     }else if(t.id==='ais_fdl_md'){

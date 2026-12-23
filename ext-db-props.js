@@ -77,7 +77,7 @@
   const renderProps=(q)=>{
    const ql=(q||'').toLowerCase();
    const list=(b.props||[]).filter(p=>!ql||p.name.toLowerCase().includes(ql)||p.type.toLowerCase().includes(ql));
-   document.getElementById('dbl_plist').innerHTML=list.map(p=>`<div class="qf-item" style="justify-content:space-between"><span><b>${_esc(p.name)}</b> <small class="cnt">${_esc(p.type)}</small></span><span class="cnt">${_esc(p.vis||'Show')}</span></div>`).join('')||'<div class="empty-box">Свойства не найдены</div>';
+   (function(_el){if(_el)_el.innerHTML=list.map(p=>`<div class="qf-item" style="justify-content:space-between"><span><b>${_esc(p.name)}</b> <small class="cnt">${_esc(p.type)}</small></span><span class="cnt">${_esc(p.vis||'Show')}</span></div>`).join('')||'<div class="empty-box">Свойства не найдены</div>';})(document.getElementById('dbl_plist'));
   };
   renderProps('');
   document.getElementById('dbl_pq').oninput=e=>renderProps(e.target.value);
