@@ -4450,12 +4450,15 @@ function exportRecordMarkdown(r){
 function looksFor(r,q){return Object.entries(r.v||{}).some(([k,v])=>k!='_hist'&&[].concat(v).some(x=>{if(typeof x=='number')return String(x).includes(q);if(typeof x!='string')return false;const t=C.DB.rec[x]?title(C.DB.rec[x]):x;return t.toLowerCase().includes(q)}))}
 (()=>{
 const VARS={bg:['--bg','Фон'],side:['--side','Меню'],card:['--card','Карточки'],soft:['--brown-bg','Плашки'],accent:['--brown','Акцент'],ink:['--ink','Текст'],line:['--line','Линии']};
+const EXTRA_VARS={brownD:'--brown-d',muted:'--muted',inputBg:'--input-bg',hoverBg:'--hover-bg',thBg:'--th-bg',grpBg:'--grp-bg',lineD:'--line-d'};
 const PRE={'Олива':'#fbfaf6,#f3f1ea,#ffffff,#e9ebe0,#77805c,#2f2e26,#e3e1d5','Пудра':'#fdf9f8,#f8efee,#ffffff,#f6e6e5,#b9767a,#3a2b2b,#eedcda','Латте':'#faf6ef,#f1e8db,#ffffff,#f3e6d6,#a47551,#3a2d24,#e6d8c6','Графит':'#f7f7f6,#eeeeec,#ffffff,#e7e7e4,#55595c,#222426,#dddddb','Ночь':'#1e1d1b,#262522,#2b2a27,#34322d,#b9a580,#eeeae0,#403d37'};
+let pgThemeFlt='all';
 const cur=()=>st.view=='page'?P_MAP[st.page]:null;
 function paint(){
- const p=cur(),pal=p&&p.palette||(planOn(p)?Object.fromEntries(Object.keys(VARS).map((k,i)=>[k,PRE['Олива'].split(',')[i]])):{}),o=p&&p.look||{},b=document.body;
+ const p=cur(),pal=(p&&p.palette!==undefined)?(p.palette||{}):(planOn(p)?Object.fromEntries(Object.keys(VARS).map((k,i)=>[k,PRE['Олива'].split(',')[i]])):{}),o=p&&p.look||{},b=document.body;
  for(const k in VARS){const n=VARS[k][0];pal[k]?b.style.setProperty(n,pal[k]):b.style.removeProperty(n)}
- pal.accent?b.style.setProperty('--brown-d',pal.accent):b.style.removeProperty('--brown-d');
+ for(const k in EXTRA_VARS){const n=EXTRA_VARS[k];pal[k]?b.style.setProperty(n,pal[k]):b.style.removeProperty(n)}
+ if(!pal.brownD){pal.accent?b.style.setProperty('--brown-d',pal.accent):b.style.removeProperty('--brown-d')}
  b.style.background=pal.bg||'';b.style.color=pal.ink||'';
  ['serif','arch','quiet'].forEach(k=>b.classList.toggle('pg-'+k,!!o[k]||(k=='serif'&&planOn(p))));
  b.classList.toggle('pg-left',o.cols=='left');b.classList.toggle('pg-right',o.cols=='right');
@@ -4468,14 +4471,36 @@ document.body.append(btn,panel);
 const hex=n=>{const v=getComputedStyle(document.body).getPropertyValue(n).trim();return /^#[0-9a-f]{6}$/i.test(v)?v:'#ffffff'};
 function draw(){
  const p=cur();if(!p)return;const o=p.look||{};
- panel.innerHTML='<b>Эта страница</b><div>'+Object.keys(PRE).map(n=>`<button class="sm sec" data-pre="${n}">${n}</button>`).join(' ')+'</div>'
- +Object.entries(VARS).map(([k,[n,t]])=>`<label>${t}<input type="color" data-col="${k}" value="${hex(n)}"></label>`).join('')
+ const themeEntries=Object.entries(THEMES).filter(([,tv])=>pgThemeFlt=='dark'?!!tv.dark:(pgThemeFlt=='light'?!tv.dark:true));
+ const fltBar=`<div style="display:flex;gap:4px;margin:6px 0 4px">${[['all','Все ('+Object.keys(THEMES).length+')'],['light','☀️ Светлые'],['dark','🌙 Тёмные']].map(([k,l])=>`<button type="button" class="mini-btn ${pgThemeFlt==k?'pri':''}" data-pg-tflt="${k}">${l}</button>`).join('')}</div>`;
+ const thGrid=`<div class="pg-th-grid">${themeEntries.map(([tk,tv])=>`<button type="button" class="pg-th-it${p.palette&&p.palette._themeKey==tk?' on':''}" data-pg-theme="${tk}" title="${esc(tv.label)}"><span class="pg-th-sw" style="background:linear-gradient(135deg,${tv.bg} 34%,${tv.side} 34%,${tv.side} 64%,${tv.brown} 64%)"></span><span>${esc(tv.label)}</span></button>`).join('')}</div>`;
+ panel.innerHTML='<b>Эта страница</b><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">'+Object.keys(PRE).map(n=>`<button type="button" class="mini-btn" data-pre="${n}">${n}</button>`).join('')+'</div>'
+ +fltBar+thGrid
+ +`<details style="margin:6px 0"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">🎛 Свои цвета вручную</summary>`
+ +Object.entries(VARS).map(([k,[n,t]])=>`<label>${t}<input type="color" data-col="${k}" value="${hex(n)}"></label>`).join('')+`</details>`
  +`<label>Вид планнера<input type="checkbox" data-opt="planner" ${planOn(p)?'checked':''}></label>`
  +[['serif','Заголовки с засечками'],['arch','Фото разделов аркой'],['quiet','Прятать шестерёнки']].map(([k,t])=>`<label>${t}<input type="checkbox" data-opt="${k}" ${o[k]?'checked':''}></label>`).join('')
- +`<label>Две колонки<select data-cols>${[['','Поровну'],['left','Узкая слева'],['right','Узкая справа']].map(([v,t])=>`<option value="${v}" ${o.cols==v?'selected':''}>${t}</option>`).join('')}</select></label><button class="sm sec" data-reset>Как в общей теме</button>`;
+ +`<label>Две колонки<select data-cols>${[['','Поровну'],['left','Узкая слева'],['right','Узкая справа']].map(([v,t])=>`<option value="${v}" ${o.cols==v?'selected':''}>${t}</option>`).join('')}</select></label><button type="button" class="sm sec" style="width:100%;margin-top:6px" data-reset>Как в общей теме</button>`;
 }
 btn.onclick=()=>{panel.hidden=!panel.hidden;draw()};
-panel.addEventListener('click',e=>{e.stopPropagation();const p=cur(),n=e.target.dataset.pre;if(n){const c=PRE[n].split(',');p.palette=Object.fromEntries(Object.keys(VARS).map((k,i)=>[k,c[i]]));store(p);draw()}else if('reset'in e.target.dataset){delete p.palette;delete p.look;store(p);draw()}});
+panel.addEventListener('click',e=>{
+ e.stopPropagation();
+ const p=cur();if(!p)return;
+ const flt=e.target.closest('[data-pg-tflt]');
+ if(flt){pgThemeFlt=flt.dataset.pgTflt;draw();return}
+ const thBtn=e.target.closest('[data-pg-theme]');
+ if(thBtn){
+  const tk=thBtn.dataset.pgTheme,tv=THEMES[tk];
+  if(tv){
+   p.palette={_themeKey:tk,bg:tv.bg,side:tv.side,card:tv.card,soft:tv.brownBg,accent:tv.brown,ink:tv.ink,line:tv.line,brownD:tv.brownD,muted:tv.muted,inputBg:tv.inputBg,hoverBg:tv.hoverBg,thBg:tv.thBg,grpBg:tv.grpBg,lineD:tv.lineD};
+   store(p);draw();
+  }
+  return;
+ }
+ const preBtn=e.target.closest('[data-pre]');
+ if(preBtn){const n=preBtn.dataset.pre,c=PRE[n].split(',');p.palette=Object.fromEntries(Object.keys(VARS).map((k,i)=>[k,c[i]]));store(p);draw();return}
+ if(e.target.closest('[data-reset]')){p.palette={};delete p.look;store(p);draw()}
+});
 panel.addEventListener('input',e=>{e.stopPropagation();const p=cur(),d=e.target.dataset;if(d.col){(p.palette=p.palette||{})[d.col]=e.target.value;paint()}});
 panel.addEventListener('change',e=>{e.stopPropagation();const p=cur(),d=e.target.dataset;p.look=p.look||{};if(d.opt)p.look[d.opt]=e.target.checked;if('cols'in d)p.look.cols=e.target.value;store(p)});
 const DAYS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],HAB=['Сон (режим)','Вода (норма)','Питание (чистое)','Витамины','Активность / Зарядка','Уход'];
