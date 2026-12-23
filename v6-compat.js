@@ -199,7 +199,7 @@
 
   // V64 helper used in app.js
   const V64 = global.V64 || {
-    DEFAULT_UI_STYLE,
+    DEFAULT_UI_STYLE: DEFAULT_UI_STYLE,
     applyAppearance(cfg) {
       if (!cfg || !cfg.theme) return;
       const rootEl = document.documentElement.style;

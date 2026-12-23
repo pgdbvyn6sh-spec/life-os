@@ -11,7 +11,8 @@
       "title": "share_title",
       "text": "share_text",
       "url": "share_url"
-    }
+    },
+    "enctype": "application/x-www-form-urlencoded"
   },
   "scope": "./",
   "display": "standalone",
@@ -50,7 +51,7 @@
       "url": "./index.html#4.1"
     }
   ],
-  "version": "7.2.1-full",
+  "version": "7.2.2-full",
   "layoutEngine": "modules.js v7.2.0-layout",
   "timezone": "Europe/Moscow",
   "baseSource": "_stage_v710",
