@@ -870,7 +870,7 @@ function renderBlock(blk,key){
   const tabsHtml=tabs.length>1?`<div class="tabs">${tabs.map((t,i)=>`<button class="tab ${i==ti?'on':''}" data-tab="${key}|${i}">${esc(t.name)}</button>`).join('')}</div>`:'';
   const body=renderView(tab,vKey);
   const cls=blk.style=='callout'?'callout brown':'blk';
-  return`<div class="${cls}"><div class="blk-head">${blk.title?`<h3>${esc(blk.title)}</h3>`:'<span></span>'}${acts}</div>${blk.hint?`<div class="hint-line">${esc(blk.hint)}</div>`:''}${tabsHtml}${body}</div>`;
+  return`<div class="${cls}"><div class="blk-head">${blk.title?`<h4 class="lo-blk-title">${esc(blk.title)}</h4>`:'<span></span>'}${acts}</div>${blk.hint?`<div class="hint-line">${esc(blk.hint)}</div>`:''}${tabsHtml}${body}</div>`;
  }
  return'';
 }
@@ -977,32 +977,42 @@ function renderPage(){
      </div>
     </div>${inner}</div>`;
   }
-  return`<div class="${slotCls}" style="${slotStyle}">${inner}</div>`;
+  return`<section id="lo_blk_${esc(p.id)}_${i}" class="${slotCls}" style="${slotStyle}">${inner}</section>`;
  }).join('')+`</div>`;
+ const secNav=(p.blocks||[]).map((b,i)=>b&&!b.hidden&&b.title?`<a class="lo-sec-link" data-jump-blk="lo_blk_${esc(p.id)}_${i}">${esc(b.title)}</a>`:'').filter(Boolean).join('');
+ const secNavHtml=secNav?`<nav class="lo-sec-nav" aria-label="Разделы страницы">${secNav}</nav>`:'';
  $('#main').innerHTML=`
   ${renderBreadcrumbs()}${quietHtml}${lockHtml}
-  <div class="phead">
+  <header class="phead lo-page-header">
    ${covHtml}${ovIcon}
    <div class="h1-row">
-    <h1>${inlIcon}${esc(p.title)}${p.sub?` <small>${esc(p.sub)}</small>`:''}</h1>
+    <div class="lo-title-group">
+     <h1>${inlIcon}${esc(p.title)}</h1>
+     ${p.sub?`<p class="lo-page-sub">${esc(p.sub)}</p>`:''}
+    </div>
     <div class="h1-acts">
      <button class="sm sec" data-undo-act="1" title="Отменить (Cmd+Z)" ${C.HIST.undo.length?'':'disabled'}>↩</button>
      <button class="sm sec" data-redo-act="1" title="Повторить (Cmd+Shift+Z)" ${C.HIST.redo.length?'':'disabled'}>↪</button>
      <button class="sm sec" data-v6tool="notifs" title="Центр уведомлений">🔔${PRO.unreadNotifCount()?`<span class="nf-badge">${PRO.unreadNotifCount()}</span>`:''}</button>
      <button class="sm sec" data-v6tool="planner" title="Умный планировщик дня">🧭</button>
-     <button class="sm sec" data-v6tool="audit" title="Журнал изменений и удалений">📜</button>
-     <button class="sm sec" data-v6tool="appearance" title="Настроить внешний вид (предпросмотр)">🎨</button>
+     <button class="sm sec" data-v6tool="appearance" title="Настроить внешний вид">🎨</button>
      <button class="star-btn ${isFav?'on':''}" data-fav="${esc(p.id)}" title="${isFav?'Убрать из избранного':'В избранное'}">${isFav?'★':'☆'}</button>
      <button class="sm sec" data-plock="${esc(p.id)}" title="${p.locked?'Снять замок':'Заблокировать страницу'}">${p.locked?'🔒':'🔓'}</button>
      ${!p.locked?`<button class="sm ${st.layoutMode?'':'sec'}" id="tog_layout" title="Перетаскивать блоки прямо на странице">↕ Макет</button>`:''}
-     <button class="sm sec" data-ppres="${esc(p.id)}" title="Показать страницу как слайды">📽</button>
      ${!p.locked?`<button class="sm sec" data-pedit="${esc(p.id)}">✏️ Настроить</button>`:''}
+     <details class="lo-more-menu">
+      <summary class="sm sec" title="Дополнительные действия">⋯</summary>
+      <div class="lo-more-pop">
+       <button type="button" class="sm sec" data-v6tool="audit">📜 Журнал изменений</button>
+       <button type="button" class="sm sec" data-ppres="${esc(p.id)}">📽 Презентация</button>
+      </div>
+     </details>
     </div>
    </div>
-   ${(linksHtml||btnsHtml)?`<div class="callout brown navbox">${linksHtml?`<div class="gws quiet-hide">${linksHtml}</div>`:''}${btnsHtml?`<div class="pbtns">${btnsHtml}</div>`:''}</div>`:''}
-   ${p.ayat?`<blockquote class="ayat">${esc(p.ayat)}</blockquote>`:''}
-   ${p.mot?`<div class="mot">${esc(p.mot)}</div>`:''}
-  </div>
+   ${(linksHtml||btnsHtml)?`<div class="lo-nav-strip">${linksHtml?`<div class="gws quiet-hide">${linksHtml}</div>`:''}${btnsHtml?`<div class="pbtns">${btnsHtml}</div>`:''}</div>`:''}
+   ${secNavHtml}
+   ${(p.ayat||p.mot)?`<div class="lo-editorial-note">${p.ayat?`<blockquote class="ayat">${esc(p.ayat)}</blockquote>`:''}${p.mot?`<div class="mot">${esc(p.mot)}</div>`:''}</div>`:''}
+  </header>
   ${gfltHtml}${canvasToolbar}${blocksHtml}`;
 }
 
@@ -1093,22 +1103,42 @@ function renderBase(){
  const more=total>lim&&st.bmode!='timeline'&&st.bmode!='map'?`<div class="more-row"><span>Показано ${shown.length} из ${total}</span><button class="sm sec" id="bmore">Показать ещё (+50)</button><button class="sm sec" id="ball">Все (${total})</button></div>`:'';
  const lockBanner=b.locked?`<div class="lock-banner"><span>🔒 База данных заблокирована от случайных изменений</span><button class="sm sec" data-block-db="${n}">🔓 Разблокировать</button></div>`:'';
  $('#main').innerHTML=`${renderBreadcrumbs()}${lockBanner}
- <div class="h1-row"><h1>${b.icon?esc(b.icon)+' ':''}№${n} ${esc(b.name)} <small>${total} зап. · ${C.props(n).length} св.</small></h1>
- <div class="h1-acts"><button class="sm sec" data-undo-act="1" title="Отменить (Cmd+Z)" ${C.HIST.undo.length?'':'disabled'}>↩</button><button class="sm sec" data-redo-act="1" title="Повторить (Cmd+Shift+Z)" ${C.HIST.redo.length?'':'disabled'}>↪</button><button class="sm sec" data-v6tool="audit" title="Журнал изменений">📜</button><button class="sm sec" data-bcfg="${n}">⚙️ Свойства, раскладка и шаблоны</button></div></div>
- ${b.desc?`<div class="db-desc">${fmtMiniText(b.desc)}</div>`:''}
- <div class="bar">
-  <input id="q" placeholder="Поиск по названию и тексту…" value="${esc(st.q)}">
-  ${!b.locked?`<button id="add">+ Новая запись</button>`:''}
-  <select id="bmode"><option value="table" ${st.bmode=='table'?'selected':''}>Таблица</option><option value="board" ${st.bmode=='board'?'selected':''}>Доска (Board)</option><option value="calendar" ${st.bmode=='calendar'?'selected':''}>Календарь</option><option value="timeline" ${st.bmode=='timeline'?'selected':''}>Таймлайн</option><option value="gallery" ${st.bmode=='gallery'?'selected':''}>Галерея</option><option value="list" ${st.bmode=='list'?'selected':''}>Список</option><option value="chart" ${st.bmode=='chart'?'selected':''}>График (Chart)</option><option value="dashboard" ${st.bmode=='dashboard'?'selected':''}>Панель (Dashboard)</option><option value="feed" ${st.bmode=='feed'?'selected':''}>Лента (Feed)</option><option value="map" ${st.bmode=='map'?'selected':''}>Карта (Map)</option><option value="masonry" ${st.bmode=='masonry'?'selected':''}>Плитка (Masonry)</option></select>
-  <button class="sm sec" data-allcols="${n}" title="Показать все свойства базы или компактно (12)">${st.showAllCols[n]?'📐 Компактно (12)':'📐 Все колонки ('+C.props(n).filter(p=>p.type!='button').length+')'}</button>
-  <button class="sm sec" data-block-db="${n}" title="Замок базы данных">${b.locked?'🔒 Заблокирована':'🔓 Замок'}</button>
-  ${!b.locked?`<button id="csv_imp" class="sm sec">⬆ CSV</button>`:''}
-  <button id="csv" class="sm sec">⬇ CSV</button>
- <button id="ext_pivot" class="sm sec" title="Сводная таблица (Pivot)">📊 Сводная</button>
- <button id="ext_form" class="sm sec" title="Форма ввода">📝 Форма</button>
- <button id="ext_db_layout" class="sm sec" title="Макет и свойства базы">⚙️ Макет</button>
- <button id="ext_nfilter" class="sm sec" title="Вложенные фильтры AND/OR">🎛 Фильтр</button>
- <button id="ext_sprints" class="sm sec" title="Спринты и Task DB">🏃 Спринты</button>
+ <header class="phead lo-db-header">
+  <div class="h1-row">
+   <div class="lo-title-group">
+    <h1>${b.icon?esc(b.icon)+' ':''}${esc(b.name)} <small>№${n} · ${total} зап. · ${C.props(n).length} св.</small></h1>
+   </div>
+   <div class="h1-acts">
+    <button class="sm sec" data-undo-act="1" title="Отменить (Cmd+Z)" ${C.HIST.undo.length?'':'disabled'}>↩</button>
+    <button class="sm sec" data-redo-act="1" title="Повторить (Cmd+Shift+Z)" ${C.HIST.redo.length?'':'disabled'}>↪</button>
+    <button class="sm sec" data-bcfg="${n}">⚙️ Свойства и шаблоны</button>
+    <details class="lo-more-menu">
+     <summary class="sm sec">⋯ Инструменты</summary>
+     <div class="lo-more-pop">
+      <button type="button" class="sm sec" id="ext_pivot">📊 Сводная (Pivot)</button>
+      <button type="button" class="sm sec" id="ext_form">📝 Форма ввода</button>
+      <button type="button" class="sm sec" id="ext_db_layout">⚙️ Макет базы</button>
+      <button type="button" class="sm sec" id="ext_nfilter">🎛 Фильтры AND/OR</button>
+      <button type="button" class="sm sec" id="ext_sprints">🏃 Спринты</button>
+      <button type="button" class="sm sec" data-v6tool="audit">📜 Журнал</button>
+     </div>
+    </details>
+   </div>
+  </div>
+  ${b.desc?`<div class="db-desc">${fmtMiniText(b.desc)}</div>`:''}
+ </header>
+ <div class="bar lo-db-bar">
+  <div class="lo-bar-primary">
+   <input id="q" placeholder="Поиск по названию и тексту…" value="${esc(st.q)}">
+   ${!b.locked?`<button id="add">+ Новая запись</button>`:''}
+   <select id="bmode"><option value="table" ${st.bmode=='table'?'selected':''}>Таблица</option><option value="board" ${st.bmode=='board'?'selected':''}>Доска</option><option value="calendar" ${st.bmode=='calendar'?'selected':''}>Календарь</option><option value="timeline" ${st.bmode=='timeline'?'selected':''}>Таймлайн</option><option value="gallery" ${st.bmode=='gallery'?'selected':''}>Галерея</option><option value="list" ${st.bmode=='list'?'selected':''}>Список</option><option value="chart" ${st.bmode=='chart'?'selected':''}>График</option><option value="dashboard" ${st.bmode=='dashboard'?'selected':''}>Панель</option><option value="feed" ${st.bmode=='feed'?'selected':''}>Лента</option><option value="map" ${st.bmode=='map'?'selected':''}>Карта</option><option value="masonry" ${st.bmode=='masonry'?'selected':''}>Плитка</option></select>
+  </div>
+  <div class="lo-bar-secondary">
+   <button class="sm sec" data-allcols="${n}">${st.showAllCols[n]?'📐 Компактно':'📐 Все колонки'}</button>
+   <button class="sm sec" data-block-db="${n}">${b.locked?'🔒 Заблокирована':'🔓 Замок'}</button>
+   ${!b.locked?`<button id="csv_imp" class="sm sec">⬆ CSV</button>`:''}
+   <button id="csv" class="sm sec">⬇ CSV</button>
+  </div>
  </div>
  ${bulkHtml}${body}${more}
  ${!b.locked?`<form class="qadd" data-qa="${n}" data-qav='{}'><input placeholder="+ Быстро добавить запись в №${n} и нажать Enter…"></form>`:''}`;
@@ -1157,26 +1187,36 @@ function side(){
  sd.innerHTML=`<div class="top"><div>${esc(APP_CFG.icon||'🥥')} ${esc(APP_CFG.title||'Life OS v6.8.0')}<small>${esc(getSubtitle())}</small></div>
   <span style="display:flex;gap:4px"><button class="icon-btn" id="dark_tog" title="Тёмная / светлая тема">${APP_CFG.darkMode?'☀️':'🌙'}</button><button class="icon-btn" id="mclose" style="display:${st.sideOpen?'inline-block':'none'}">✕</button></span></div>
  <div class="side-search"><button id="qf_open"><span>🔍 Поиск…</span><kbd>⌘K</kbd></button></div>
- <div class="foot">
+ <div class="foot lo-side-tools">
   <button id="open_tools_hub">✨ Инструменты</button>
-  <button id="open_voice" title="Голосовой ввод">🎙</button>
-  <button id="quiet_tog" title="Режим «Тихий день / Нет сил»" style="${st.quietMode?'background:var(--brown);color:#fff':''}">🌿</button>
-  <button id="simple_tog" title="Простой режим (только базовые разделы)" style="${APP_CFG.simpleMode?'background:var(--brown);color:#fff':''}">🌱</button>
-  <button data-v6tool="appearance" title="Внешний вид (Студия предпросмотра)">🎨 Вид</button>
-  <button data-v6tool="media" title="Медиатека Google Drive">🖼 Медиа</button>
-  <button data-v6tool="ai" title="Встроенный ИИ-ассистент Gemini">✨ ИИ</button>
-  <button id="ext_ai_studio" title="AI-Студия (12.1–12.8)">🧠 Студия</button>
-  <button id="ext_io_hub" title="Импорт, Экспорт, API и Интеграции (13–14)">🔌 API/Экспорт</button>
-  <button id="ext_ui_sec" title="Персонализация и Безопасность (15–16)">🛡 UI/Безопасн.</button>
-  <button data-v6tool="notifs" title="Центр уведомлений">🔔${PRO.unreadNotifCount()?`<span class="nf-badge">${PRO.unreadNotifCount()}</span>`:''}</button>
-  <button data-v6tool="planner" title="Умный планировщик дня">🧭</button>
-  <button data-v6tool="audit" title="Журнал изменений и удалений">📜</button>
-  <button data-v6tool="health" title="Диагностика системы">🛡</button>
-  <button id="nav_compact_tog" class="sec" title="Компактное меню">◫ Меню</button><button id="open_app_cfg">🛠 Настр.</button><button class="sm sec" id="ext_toc" title="Оглавление страницы">📑</button><button class="sm sec" id="ext_pghist" title="История страницы">🕒</button><button class="sm sec" id="ext_pgtrash" title="Корзина страниц">🗑</button><button class="sm sec" id="ext_struct" title="Структура блоков">🧱</button>
-  <button id="sopen">☁️</button>
+  <button data-v6tool="ai" title="ИИ-ассистент Gemini">✨ ИИ</button>
+  <button data-v6tool="appearance" title="Внешний вид">🎨 Вид</button>
+  <button data-v6tool="notifs" title="Уведомления">🔔${PRO.unreadNotifCount()?`<span class="nf-badge">${PRO.unreadNotifCount()}</span>`:''}</button>
+  <button id="sopen" title="Синхронизация">☁️</button>
   <button id="open_trash" title="Корзина">🗑${trCnt?' '+trCnt:''}</button>
-  <button id="undo_btn" title="Отменить (Cmd+Z)" ${C.HIST.undo.length?'':'disabled'}>↩</button>
-  <button id="redo_btn" title="Повторить (Cmd+Shift+Z)" ${C.HIST.redo.length?'':'disabled'}>↪</button>
+  <details class="lo-side-more">
+   <summary>⋯ Ещё</summary>
+   <div class="lo-side-more-grid">
+    <button id="open_voice">🎙 Голос</button>
+    <button id="quiet_tog">🌿 Тихий</button>
+    <button id="simple_tog">🌱 Простой</button>
+    <button data-v6tool="media">🖼 Медиа</button>
+    <button id="ext_ai_studio">🧠 Студия</button>
+    <button id="ext_io_hub">🔌 API</button>
+    <button id="ext_ui_sec">🛡 UI/Сек.</button>
+    <button data-v6tool="planner">🧭 План</button>
+    <button data-v6tool="audit">📜 Аудит</button>
+    <button data-v6tool="health">🩺 Здоровье</button>
+    <button id="nav_compact_tog">◫ Меню</button>
+    <button id="open_app_cfg">🛠 Настр.</button>
+    <button id="ext_toc">📑 Оглавл.</button>
+    <button id="ext_pghist">🕒 Ист. стр.</button>
+    <button id="ext_pgtrash">🗑 Корз. стр.</button>
+    <button id="ext_struct">🧱 Блоки</button>
+    <button id="undo_btn" ${C.HIST.undo.length?'':'disabled'}>↩ Отмена</button>
+    <button id="redo_btn" ${C.HIST.redo.length?'':'disabled'}>↪ Повтор</button>
+   </div>
+  </details>
  </div>
  <div class="sync-bar"><span id="sdot" class="sdot ${syncState.status}"></span><span id="stxt">${esc(syncState.text)}</span><span id="save_ind" class="save-ind">💾 Сохранено</span><button class="pull-btn" id="spull" title="Синхронизировать с Google">↻</button></div>`
  +buildNavTree();
@@ -3681,7 +3721,7 @@ document.addEventListener('click',e=>{
   const bx=t.closest('.rb-codebox,.rb-mermaid-wrap'),pre=bx&&bx.querySelector('pre');
   if(pre&&navigator.clipboard){navigator.clipboard.writeText(pre.textContent);toast('📋 Код скопирован','ok');}return;
  }
- if(t.closest('[data-jump]')){const el=document.getElementById(t.closest('[data-jump]').dataset.jump);if(el)el.scrollIntoView({behavior:'smooth'});return;}
+ if(t.closest('[data-jump]')){const el=document.getElementById(t.closest('[data-jump]').dataset.jump);if(el)el.scrollIntoView({behavior:'smooth'});return;} if(x=t.closest('[data-jump-blk]')){const el=document.getElementById(x.dataset.jumpBlk);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});return;}
  if(t.closest('[data-plock]')){const pid=t.closest('[data-plock]').dataset.plock,p=P_MAP[pid];if(p){p.locked=!p.locked;if(p.locked)st.layoutMode=false;savePageMeta(pid);renderPage();save();toast(p.locked?'🔒 Страница заблокирована':'🔓 Замок снят','ok');}return;}
  if(t.closest('[data-block-db]')){const bn=t.closest('[data-block-db]').dataset.blockDb,b=window.SCHEMA[bn];if(b){b.locked=!b.locked;saveBaseMeta(+bn);renderBase();save();toast(b.locked?'🔒 База заблокирована':'🔓 Замок снят','ok');}return;}
  if(t.id=='rec_arch'&&st.open){const r=C.DB.rec[st.open];if(r){C.setv(r,'_archived',Date.now());st.open=null;all();toast('📦 Запись перенесена в Архив','ok');}return;}
