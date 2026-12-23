@@ -5236,3 +5236,36 @@ let _lastV6ModalSnap=null;
   }).observe(toastsEl,{childList:true});
  }
 })();
+
+
+// === LIFE OS v7.2.4 · RESILIENT CLICK & ERROR GUARD ===
+(function(){
+  if (window.__losV724Guard) return;
+  window.__losV724Guard = true;
+  window.addEventListener('error', function(ev){
+    try {
+      var box = document.getElementById('toasts');
+      if (box) {
+        var d = document.createElement('div');
+        d.className = 'toast err';
+        d.textContent = '⚠️ ' + (ev && ev.message ? ev.message : 'Ошибка скрипта');
+        box.appendChild(d);
+        setTimeout(function(){ d.remove(); }, 4500);
+      }
+    } catch(e){}
+  });
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var closeBtn = t.closest('#pe_close, #pe_save_all, #bb_close, #ap_close, #ap_close2, #tr_close, #csv_close, #qf_close, #g_close, [data-v6close]');
+    if (closeBtn) {
+      var modal = closeBtn.closest('.modal');
+      if (modal) modal.className = 'modal';
+    }
+    if (t.closest('#open_tools_hub') && !document.querySelector('#v6modal.on')) {
+      if (window.V6PART2 && typeof V6PART2.openToolsHub === 'function') {
+        try { V6PART2.openToolsHub(); } catch(err){}
+      }
+    }
+  }, false);
+})();
